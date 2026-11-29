@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.backend.json",
+  "compilerOptions": {
+    "outDir": "dist/desktop",
+    "lib": ["ES2023", "DOM"]
+  },
+  "include": ["backend/src/electron"],
+  "exclude": ["node_modules", "**/dist", "**/coverage", "**/runtime-data"]
+}

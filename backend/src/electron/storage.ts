@@ -1,0 +1,122 @@
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmdirSync,
+} from "node:fs";
+import { posix, win32 } from "node:path";
+
+interface StorageLocation {
+  platform: NodeJS.Platform;
+  packaged: boolean;
+  applicationPath: string;
+  executablePath: string;
+  portableDirectory?: string;
+}
+
+export function descendant(root: string, child: string, path = posix) {
+  const resolved = path.resolve(root, child);
+  const relative = path.relative(root, resolved);
+  if (
+    path.isAbsolute(child) ||
+    !relative ||
+    relative === ".." ||
+    relative.startsWith(".." + path.sep) ||
+    path.isAbsolute(relative)
+  ) {
+    throw new Error("Storage path escapes the approved root.");
+  }
+  return resolved;
+}
+
+export function resolveStorage(location: StorageLocation) {
+  const path = location.platform === "win32" ? win32 : posix;
+  const root = location.packaged
+    ? (location.portableDirectory ?? path.dirname(location.executablePath))
+    : descendant(location.applicationPath, ".runtime/desktop", path);
+  if (
+    !path.isAbsolute(root) ||
+    (path === win32 && !/^[A-Za-z]:[\\/]/.test(root))
+  ) {
+    throw new Error("The application storage location is unavailable.");
+  }
+  return {
+    root: path.normalize(root),
+    data: descendant(root, "data", path),
+    printed: descendant(root, "printed-documents", path),
+    printedOt: descendant(root, "printed-documents/OT", path),
+    printedTa: descendant(root, "printed-documents/TA", path),
+    profile: descendant(root, ".runtime/profile", path),
+    session: descendant(root, ".runtime/session", path),
+    logs: descendant(root, ".runtime/logs", path),
+    crashDumps: descendant(root, ".runtime/crash-dumps", path),
+  };
+}
+
+export function prepareStorage(
+  storage: ReturnType<typeof resolveStorage>,
+  packaged: boolean,
+) {
+  const path = process.platform === "win32" ? win32 : posix;
+  const requireDirectory = (directory: string) => {
+    const entry = lstatSync(directory);
+    if (!entry.isDirectory() || entry.isSymbolicLink())
+      throw new Error("Unsafe storage directory.");
+  };
+  const createDirectory = (directory: string) => {
+    try {
+      mkdirSync(directory);
+    } catch (error) {
+      if (!(
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "EEXIST"
+      ))
+        throw error;
+    }
+    requireDirectory(directory);
+  };
+  const checkWritable = (directory: string) =>
+    rmdirSync(mkdtempSync(path.join(directory, ".otta-write-")));
+  if (!packaged) {
+    createDirectory(path.dirname(storage.root));
+    createDirectory(storage.root);
+  }
+  requireDirectory(storage.root);
+  const physicalRoot = realpathSync(storage.root);
+  checkWritable(physicalRoot);
+  for (const directory of [
+    storage.data,
+    storage.printed,
+    storage.printedOt,
+    storage.printedTa,
+  ]) {
+    const relative = path.relative(storage.root, directory);
+    try {
+      requireDirectory(descendant(physicalRoot, relative, path));
+    } catch (error) {
+      if (!(
+        error instanceof Error &&
+        "code" in error &&
+        error.code === "ENOENT"
+      ))
+        throw error;
+    }
+  }
+
+  for (const directory of [
+    storage.profile,
+    storage.session,
+    storage.logs,
+    storage.crashDumps,
+  ]) {
+    const relative = path.relative(storage.root, directory);
+    let current = physicalRoot;
+    for (const segment of relative.split(path.sep)) {
+      current = descendant(current, segment, path);
+      createDirectory(current);
+    }
+    checkWritable(current);
+  }
+}

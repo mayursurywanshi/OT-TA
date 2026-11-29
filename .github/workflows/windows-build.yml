@@ -1,0 +1,99 @@
+name: Windows portable proof of concept
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npx --no eslint scripts/packaging
+      - run: npm test
+      - run: npm run build:desktop
+      - name: Scan desktop packaging inputs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = '8.30.1'
+          $name = "gitleaks_${version}_windows_x64.zip"
+          $dir = Join-Path $env:RUNNER_TEMP 'otta-gitleaks'
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          $base = "https://github.com/gitleaks/gitleaks/releases/download/v$version"
+          $archive = Join-Path $dir $name
+          Invoke-WebRequest "$base/$name" -OutFile $archive
+          $checksums = (Invoke-WebRequest "$base/gitleaks_${version}_checksums.txt").Content
+          $matches = @($checksums -split "\r?\n" | Where-Object { ($_ -split '\s+')[-1] -eq $name })
+          if ($matches.Count -ne 1 -or (Get-FileHash -Algorithm SHA256 $archive).Hash -ne ($matches[0] -split '\s+')[0]) {
+            throw 'Gitleaks checksum verification failed.'
+          }
+          Expand-Archive $archive $dir
+          foreach ($source in 'dist/frontend', 'dist/desktop') {
+            & "$dir/gitleaks.exe" dir $source --config .gitleaks.toml --redact=100 --no-banner --ignore-gitleaks-allow
+            if ($LASTEXITCODE -ne 0) { throw 'Packaging input scan failed.' }
+          }
+
+      - run: npm run package:win
+      - name: Verify unpacked runtime and portable payload
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $launcher = "packaging-output/portable/OT-TA-$version-win-x64-portable.exe"
+          node scripts/packaging/verify.mjs packaging-output/win-unpacked $launcher
+          if ($LASTEXITCODE -ne 0) { throw 'Unpacked package verification failed.' }
+
+          $temp = Join-Path $env:RUNNER_TEMP 'otta-portable-inspection'
+          $sevenZip = Join-Path $env:ProgramFiles '7-Zip/7z.exe'
+          & $sevenZip x $launcher "-o$temp/launcher" 'app-64.7z' -r -y -bso0
+          if ($LASTEXITCODE -ne 0) { throw 'Portable launcher extraction failed.' }
+          $payload = @(Get-ChildItem "$temp/launcher" -Filter app-64.7z -File -Recurse)
+          if ($payload.Count -ne 1) { throw 'Expected one x64 portable payload.' }
+          & $sevenZip x $payload[0].FullName "-o$temp/payload" -y -bso0
+          if ($LASTEXITCODE -ne 0) { throw 'Portable payload extraction failed.' }
+          node scripts/packaging/verify.mjs "$temp/payload" --portable-payload
+          if ($LASTEXITCODE -ne 0) { throw 'Portable package verification failed.' }
+
+      - name: Run packaged Electron and in-memory SQLite smoke test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $metadata = Get-Content package.json -Raw | ConvertFrom-Json
+          $version = $metadata.version
+          $unpacked = Join-Path $env:RUNNER_TEMP 'OT-TA unpacked smoke'
+          $portable = Join-Path $env:RUNNER_TEMP 'OT-TA portable smoke'
+          Copy-Item packaging-output/win-unpacked $unpacked -Recurse
+          New-Item -ItemType Directory $portable | Out-Null
+          Copy-Item "packaging-output/portable/OT-TA-$version-win-x64-portable.exe" "$portable/OT-TA.exe"
+          foreach ($folder in $unpacked, $portable) {
+            $process = Start-Process "$folder/OT-TA.exe" -ArgumentList '--otta-smoke' -Wait -PassThru
+            if ($process.ExitCode -ne 0) { throw 'Packaged Electron smoke test failed.' }
+            $result = Get-Content "$folder/.runtime/session/otta-smoke.json" -Raw | ConvertFrom-Json
+            if ($result.arch -ne 'x64' -or $result.electron -ne $metadata.devDependencies.electron -or -not $result.sqlite -or
+                -not $result.rendererIsolated -or $result.retry -ne 'passed' -or
+                $result.health.status -ne 'ok' -or $result.health.application -ne 'OT-TA' -or
+                $result.health.version -ne $version) {
+              throw 'Unexpected packaged smoke result.'
+            }
+          }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: OT-TA-windows-x64-proof-of-concept
+          path: |
+            packaging-output/win-unpacked/
+            packaging-output/portable/OT-TA-*-win-x64-portable.exe
+          if-no-files-found: error
+          retention-days: 5

@@ -1,0 +1,45 @@
+appId: com.otta.desktop
+productName: OT-TA
+copyright: OT-TA
+asar: true
+npmRebuild: false
+publish: null
+toolsets:
+  nsis: "1.2.1"
+directories:
+  output: packaging-output
+files:
+  - dist/frontend/index.html
+  - dist/frontend/assets/*.js
+  - dist/frontend/assets/*.css
+  - dist/desktop/backend/src/electron/main.js
+  - dist/desktop/backend/src/electron/window.js
+  - dist/desktop/backend/src/electron/ipc.js
+  - dist/desktop/backend/src/electron/protocol.js
+  - dist/desktop/backend/src/electron/storage.js
+  - dist/desktop/backend/src/electron/smoke.js
+  - dist/desktop/backend/src/electron/preload.cjs
+  - dist/desktop/backend/src/services/health.js
+  - dist/desktop/shared/constants/application.js
+  - dist/desktop/shared/validations/health.js
+  - "!node_modules/**"
+  - from: node_modules/zod
+    to: node_modules/zod
+    filter:
+      - package.json
+      - LICENSE
+      - index.js
+      - v4/**/*.js
+win:
+  executableName: OT-TA
+  requestedExecutionLevel: asInvoker
+  signExecutable: false
+  target:
+    - target: dir
+      arch: x64
+    - target: portable
+      arch: x64
+portable:
+  artifactName: OT-TA-${version}-win-x64-portable.exe
+  requestExecutionLevel: user
+  unpackDirName: false

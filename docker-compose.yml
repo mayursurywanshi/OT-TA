@@ -1,0 +1,41 @@
+name: ot-ta
+
+services:
+  app:
+    build:
+      context: .
+      target: development
+    image: ot-ta-development:local
+    init: true
+    user: node
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 15s
+    environment:
+      OTTA_CONTAINER: "1"
+      APP_NAME: OT-TA
+      APP_VERSION: "0.1.0"
+      BACKEND_HOST: 127.0.0.1
+      BACKEND_PORT: "4317"
+      FRONTEND_PORT: "5173"
+    ports:
+      - "127.0.0.1:5173:5173"
+      - "127.0.0.1:4317:4317"
+    networks: [development]
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:4317/api/health', {signal: AbortSignal.timeout(2000)})
+          .then(async response => { if (!response.ok || (await response.json()).status !== 'ok')
+          process.exitCode = 1; }).catch(() => { process.exitCode = 1; })
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+networks:
+  development:
+    driver: bridge

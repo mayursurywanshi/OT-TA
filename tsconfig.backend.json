@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2023"],
+    "types": ["node"],
+    "rootDir": ".",
+    "outDir": "dist/backend",
+    "noEmit": false
+  },
+  "include": ["backend/src"],
+  "exclude": [
+    "backend/src/electron",
+    "node_modules",
+    "**/dist",
+    "**/coverage",
+    "**/runtime-data"
+  ]
+}

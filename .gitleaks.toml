@@ -1,0 +1,4 @@
+title = "OT-TA secret detection"
+
+[extend]
+useDefault = true
