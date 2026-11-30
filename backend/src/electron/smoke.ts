@@ -7,6 +7,7 @@ import { getHealth } from "../services/health.js";
 export async function runDesktopSmoke(
   window: BrowserWindow,
   allowHealth: () => void,
+  reopenForSmoke: () => void,
 ) {
   const contents = window.webContents;
   assert.equal(contents.getURL(), appUrl);
@@ -45,7 +46,7 @@ export async function runDesktopSmoke(
   );
   assert.deepEqual(health, getHealth());
   const rendererIsolated: unknown = await contents.executeJavaScript(
-    'typeof require === "undefined" && typeof process === "undefined" && Object.keys(window.otTa).join() === "getHealth"',
+    'typeof require === "undefined" && typeof process === "undefined" && Object.keys(window.otTa).sort().join() === "getHealth,ot,station,train" && ["invoke","send","receive"].every(key => !(key in window.otTa))',
   );
   assert.equal(rendererIsolated, true);
 
@@ -66,7 +67,10 @@ export async function runDesktopSmoke(
     database.close();
   }
   assert.equal(typeof sqlite, "string");
+  const { runBusinessSmoke } = await import("./ipc/business-smoke.js");
+  const business = await runBusinessSmoke(contents, reopenForSmoke);
   const result = {
+    business,
     electron: process.versions.electron,
     node: process.versions.node,
     chromium: process.versions.chrome,

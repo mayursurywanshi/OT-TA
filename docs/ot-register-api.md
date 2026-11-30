@@ -1,6 +1,6 @@
 # OT register REST API
 
-Base URL `http://127.0.0.1:4317`. Start native development with `npm run dev` or just the API with `npm run dev:backend`. For Docker, use the existing `npm run docker:up` command. The Vite proxy forwards `/api` in browser development. The packaged desktop keeps its health-only IPC transport and starts no HTTP server.
+Base URL `http://127.0.0.1:4317`. Start native development with `npm run dev` or just the API with `npm run dev:backend`. For Docker, use the existing `npm run docker:up` command. The Vite proxy forwards `/api` in browser development. The packaged desktop uses [Electron IPC](electron-ipc.md) and starts no HTTP server.
 
 Use **No Auth** in Postman. Send `Content-Type: application/json` for POST and PATCH. The other requests require no application headers. `Accept: application/json` is optional for all requests.
 
@@ -132,4 +132,4 @@ Register routes, service, and repository live in `backend/src/modules/ot/registe
 
 Routes validate with shared Zod schemas and map HTTP responses. The transport-independent service manages period and deletion rules. The repository maps rows and uses bound SQLite parameters and the existing transaction helper. The server initializes and migrates one isolated development connection before listening and closes it during Fastify shutdown. A connection injected without ownership remains the caller's responsibility. Standalone tests inject memory or disposable databases. The existing schema and migrations are unchanged.
 
-Existing `GET /api/health` and generic unknown-route responses are unchanged. The owner performs manual Postman testing with synthetic data. Duty entry APIs, calculation logic, and additional desktop IPC remain outside this step. Departure tolerance and the final OT eligibility formula are still pending.
+Existing `GET /api/health` and generic unknown-route responses are unchanged. The owner performs manual Postman testing with synthetic data. See the separate [duty API](ot-duty-api.md) and [Electron IPC](electron-ipc.md) contracts. Departure tolerance and the final OT eligibility formula are still pending.

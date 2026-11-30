@@ -4,8 +4,7 @@ import { databaseIn } from "../database/location.js";
 import { DatabaseError, safeDatabaseError } from "../database/migrations.js";
 import { prepareStorage, type resolveStorage } from "./storage.js";
 
-// Future desktop services can own and close this connection. The health-only
-// desktop and packaged smoke test intentionally leave it unopened.
+// The Electron main process owns and closes this connection.
 export function openDesktopDatabase(
   storage: ReturnType<typeof resolveStorage>,
   packaged: boolean,

@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import {
@@ -11,6 +11,12 @@ import {
   type BrowserWindow,
   type Session,
 } from "electron";
+import type { DatabaseSync } from "node:sqlite";
+import { initializeDatabase } from "../database/connection.js";
+import { databaseIn } from "../database/location.js";
+import { openDesktopDatabase } from "./database.js";
+import { createBusinessHandlers, dispatchBusiness } from "./ipc/business.js";
+import { isTrustedSender } from "./ipc/common/handler.js";
 import { appUrl, handleHealth } from "./ipc.js";
 import { serveAsset } from "./protocol.js";
 import { prepareStorage, resolveStorage } from "./storage.js";
@@ -29,6 +35,34 @@ const smoke =
 let smokeHealthBlocked = smoke;
 let quitting = false;
 let smokeResultPath: string | undefined;
+let smokeData: string | undefined;
+let database: DatabaseSync | undefined;
+let handlers: ReturnType<typeof createBusinessHandlers> | undefined;
+
+function closeDatabase() {
+  handlers = undefined;
+  const connection = database;
+  database = undefined;
+  connection?.close();
+}
+
+function cleanup() {
+  try {
+    closeDatabase();
+  } finally {
+    if (smokeData) rmSync(smokeData, { recursive: true, force: true });
+    smokeData = undefined;
+  }
+}
+
+function trusted(event: Electron.IpcMainInvokeEvent) {
+  return isTrustedSender(
+    mainWindow?.webContents,
+    event.sender,
+    event.senderFrame,
+    appUrl,
+  );
+}
 
 function showStartupError() {
   if (quitting) return;
@@ -39,10 +73,17 @@ function showStartupError() {
       "OT-TA",
       "OT-TA could not start. Verify the application files and writable storage location.",
     );
-  app.exit(1);
+  try {
+    cleanup();
+  } finally {
+    app.exit(1);
+  }
 }
 
-async function openWindow(rendererSession: Session) {
+async function openWindow(
+  rendererSession: Session,
+  reopenForSmoke: () => void,
+) {
   if (mainWindow || quitting) return;
   const { window, loaded } = createWindow(
     fileURLToPath(new URL("./preload.cjs", import.meta.url)),
@@ -55,9 +96,13 @@ async function openWindow(rendererSession: Session) {
   await loaded;
   if (smoke) {
     const { runDesktopSmoke } = await import("./smoke.js");
-    const result = await runDesktopSmoke(window, () => {
-      smokeHealthBlocked = false;
-    });
+    const result = await runDesktopSmoke(
+      window,
+      () => {
+        smokeHealthBlocked = false;
+      },
+      reopenForSmoke,
+    );
     if (smokeResultPath) {
       writeFileSync(smokeResultPath, JSON.stringify(result) + "\n", {
         flag: "wx",
@@ -90,6 +135,34 @@ async function start() {
     return;
   }
 
+  if (smoke) smokeData = mkdtempSync(join(storage.session, "otta-business-"));
+  function connect() {
+    database = smokeData
+      ? initializeDatabase(databaseIn(smokeData))
+      : openDesktopDatabase(storage, app.isPackaged);
+    handlers = createBusinessHandlers(database);
+  }
+  function reopenForSmoke() {
+    if (!smokeData) throw new Error("Smoke storage is unavailable.");
+    closeDatabase();
+    connect();
+  }
+  connect();
+  for (const channel of Object.keys(handlers ?? {}) as (keyof ReturnType<
+    typeof createBusinessHandlers
+  >)[]) {
+    ipcMain.handle(channel, (event, ...args: unknown[]) =>
+      dispatchBusiness(trusted(event), handlers, channel, args),
+    );
+  }
+  app.on("will-quit", () => {
+    try {
+      cleanup();
+    } catch {
+      console.error("OT-TA database shutdown failed.");
+    }
+  });
+
   await app.whenReady();
   Menu.setApplicationMenu(null);
   const rendererSession = session.fromPartition("otta-desktop", {
@@ -107,16 +180,8 @@ async function start() {
     serveAsset(join(app.getAppPath(), "dist", "frontend"), request),
   );
   ipcMain.handle("otta:health", (event, ...args: unknown[]) => {
-    const sender = mainWindow?.webContents;
-    const trusted =
-      !!sender &&
-      !sender.isDestroyed() &&
-      event.sender === sender &&
-      !!event.senderFrame &&
-      event.senderFrame === sender.mainFrame &&
-      event.senderFrame.url === appUrl;
     return handleHealth(
-      trusted,
+      trusted(event),
       args,
       smokeHealthBlocked
         ? () => {
@@ -127,11 +192,11 @@ async function start() {
   });
 
   app.on("activate", () => {
-    void openWindow(rendererSession).catch(showStartupError);
+    void openWindow(rendererSession, reopenForSmoke).catch(showStartupError);
   });
   app.on("second-instance", () => {
     if (!mainWindow) {
-      void openWindow(rendererSession).catch(showStartupError);
+      void openWindow(rendererSession, reopenForSmoke).catch(showStartupError);
       return;
     }
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -142,7 +207,7 @@ async function start() {
   });
   process.once("SIGINT", () => app.quit());
   process.once("SIGTERM", () => app.quit());
-  await openWindow(rendererSession);
+  await openWindow(rendererSession, reopenForSmoke);
 }
 
 void start().catch(showStartupError);

@@ -141,3 +141,11 @@ local-config/
 
 # Windows packaging output
 packaging-output/
+
+# Standalone Windows binaries and database exports
+*.[eE][xX][eE]
+*.[mM][sS][iI]
+*.[dD][uU][mM][pP]
+*.sql
+*.sql.gz
+!backend/src/database/migrations/**/*.sql

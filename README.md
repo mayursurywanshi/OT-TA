@@ -43,9 +43,11 @@ Electron will bundle the desktop runtime. The React UI, local backend, SQLite st
 
 Keep permanent application data on the pen drive, including the SQLite database and its transaction sidecars, saved print output, and persistent Electron profile data. Resolve the data location from the pen-drive application location and account for drive-letter changes. The Electron Builder portable launcher may extract runtime files to Windows temporary storage. Verify the packaging format against workstation policy and confirm that permanent application data stays on the pen drive.
 
-Windows release compatibility is unverified. Confirm the target Windows version and architecture, then build and test on Windows. Test from a writable USB drive under a standard user account with networking disabled and no separately installed developer runtimes.
+The owner accepted the Day 2 unpacked Windows x64 build on USB. Final release compatibility still requires confirmation of the target Windows versions and architectures. Test from a writable USB drive under a standard user account with networking disabled and no separately installed developer runtimes.
 
 ## Security and privacy
+
+See the [Day 2 security and code quality review](docs/security/day-2-security-review.md) for audit findings, data-handling limits, and release verification.
 
 Keep the common local `.env` backend-only. Never expose backend settings or credentials through Vite client variables, renderer bundles, or generated artifacts. Commit only sanitized environment examples and synthetic fixtures. Keep actual employee details, railway duty records, original register images and documents, credentials, databases, and generated PDFs out of Git, GitHub, and Docker build contexts. Store private and generated material outside the source tree or within the dedicated ignored directories. Exclusion rules match names and paths, so inspect staged changes and run Gitleaks before pushing.
 
@@ -127,28 +129,24 @@ Codex runs automated frontend service tests and Fastify injection tests. ChatGPT
 
 ### Desktop architecture and current limits
 
-The Electron main process creates the application window, controls lifecycle and portable storage, serves compiled assets through `otta://app/index.html`, and handles the single health IPC channel. The sandboxed CommonJS preload exposes only `window.otTa.getHealth()`. The existing React screen uses this bridge in desktop mode and the Vite proxy in browser development. Both transports use the same health logic and response schema. Desktop mode runs without an HTTP listener, Vite, a browser, Docker, or internet access once Electron is installed.
+The Electron main process creates the application window, controls lifecycle and portable storage, serves compiled assets through `otta://app/index.html`, and handles health plus the 20 allowlisted business IPC channels. The sandboxed CommonJS preload exposes typed methods under `window.otTa`. The existing React screen uses this bridge in desktop mode and the Vite proxy in browser development. Both transports use the same health logic and response schema. Desktop mode runs without an HTTP listener, Vite, a browser, Docker, or internet access once Electron is installed.
 
-| Command                               | Purpose                                                                                                                     |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `npx --no install-electron`           | Download the pinned official native Electron binary after `npm ci`, if needed. The first download requires internet access. |
-| `npm run dev:desktop`                 | Build and launch the desktop app.                                                                                           |
-| `npm run build:desktop`               | Bundle React and compile Electron's ESM main process and CommonJS preload.                                                  |
-| `npm run start:desktop`               | Launch the already built application.                                                                                       |
-| `npm run dev:desktop -- --otta-smoke` | Open a real window, verify failure and retry through IPC, run in-memory SQLite verification, and exit.                      |
-| `npm run dev`                         | Run the independent native Vite and Fastify workflow.                                                                       |
+| Command                               | Purpose                                                                                                                                           |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npx --no install-electron`           | Download the pinned official native Electron binary after `npm ci`, if needed. The first download requires internet access.                       |
+| `npm run dev:desktop`                 | Build and launch the desktop app.                                                                                                                 |
+| `npm run build:desktop`               | Bundle React and compile Electron's ESM main process and CommonJS preload.                                                                        |
+| `npm run start:desktop`               | Launch the already built application.                                                                                                             |
+| `npm run dev:desktop -- --otta-smoke` | Open a real window, verify failure and retry through IPC, exercise all 20 business methods against disposable SQLite, verify reopening, and exit. |
+| `npm run dev`                         | Run the independent native Vite and Fastify workflow.                                                                                             |
 
 The renderer uses context isolation and sandboxing with Node integration disabled. The main process checks the sender, active main frame, exact application URL, and argument count on each health request. The custom protocol reads only the compiled entry point and approved JavaScript and CSS build assets. The Content Security Policy blocks external resources and inline scripts. Inline styles support Material UI and Emotion. Permissions, downloads, navigation, new windows, and renderer network requests outside the local protocol are denied. The renderer uses a nonpersistent session with caching disabled. There is no application updater, telemetry, or crash-report upload.
 
 ### Portable storage and desktop acceptance
 
-Local desktop development uses the Git- and Docker-ignored `.runtime/desktop` directory under the project. Future Windows packages will use the portable launcher directory supplied by Electron Builder or the unpacked executable directory. Storage paths are resolved from that root regardless of the drive letter. The resolver validates writability, rejects traversal, and stops on unsafe or unavailable storage without switching to a host profile. The future `data/` and `printed-documents/OT/` and `printed-documents/TA/` destinations are reserved. Electron profile, session, logs, and crash-dump paths are redirected under the runtime directory before readiness. The application creates no persistent SQLite database. Chromium may still write internal cache and metadata files under the redirected runtime directory.
+Local desktop development stores SQLite under the Git- and Docker-ignored `.runtime/desktop` directory. The unpacked Windows app resolves its storage from the executable directory regardless of the USB drive letter. It checks writability and stops on unsafe or unavailable storage. Windows may retain operating-system-managed execution traces. Close OT-TA before safely ejecting the pen drive.
 
-Electron 45.5.0 on macOS ARM64 embeds Node.js 24.22.3 and Chromium 156.0.8078.109. Its built-in `node:sqlite` completed an in-memory create, insert, read, and close test using SQLite 3.54.1. Node.js classifies its SQLite API as a release candidate. Windows packaging and SQLite compatibility remain unverified. Windows may retain execution history, temporary files, security logs, or other operating-system-managed traces. Close OT-TA before safely ejecting the pen drive.
-
-For manual desktop acceptance, use `npm run dev:desktop` with the native servers stopped. Confirm that the verification screen loads, reports **Backend connected**, and closes cleanly. The smoke command can reproduce the IPC error and retry without starting an HTTP listener. **Manual desktop acceptance is pending.**
-
-Postman tests the Fastify REST interface described above and cannot call Electron IPC. With only desktop mode running and the native backend stopped, both documented HTTP URLs result in a connection failure if no other service is listening. **Manual Postman regression testing is pending.** Docker remains available for web development and automated tests. Electron's npm package downloads its desktop binary on demand, so Docker's existing `npm ci` does not fetch the GUI binary.
+The project owner passed all 103 Day 2 manual acceptance scenarios across Postman, macOS, and Windows USB. See the [Day 2 manual acceptance report](docs/testing/day-2-manual-acceptance.md) for the accepted scope, portable SQLite checks, and retest conditions. Postman exercises the Fastify REST interface. Desktop mode reaches the same feature services through Electron IPC without an HTTP listener.
 
 ## Docker development and testing
 
@@ -258,14 +256,14 @@ A build on macOS can verify artifact contents and PE architecture. Windows start
    Get-Content .runtime/session/otta-smoke.json -Raw
    ```
 
-   For the single-file format, substitute its actual launcher filename for `OT-TA.exe`. Expect `arch` to be `x64`, a nonempty `sqlite` version, `rendererIsolated: true`, `retry: "passed"`, and the health response from the API reference. This uses only synthetic data and an in-memory database. The JSON marker is written to the pen drive and can be removed after checking.
+   For the single-file format, substitute its actual launcher filename for `OT-TA.exe`. Expect `arch` to be `x64`, a nonempty `sqlite` version, `rendererIsolated: true`, `retry: "passed"`, and the health response from the API reference. This uses synthetic data, an in-memory SQLite probe, and a disposable business database. The JSON marker is written to the pen drive and can be removed after checking.
 
 6. Inspect the pen-drive `.runtime` directory for application-owned runtime files. Confirm that app-owned permanent storage stays on that drive. Verify that the application exits cleanly, then use Windows **Safely Remove Hardware** before unplugging.
 7. Reconnect the drive, launch again, and repeat on a different drive letter or supported computer if available.
 
 Use `Get-FileHash -Algorithm SHA256 -LiteralPath .\OT-TA.exe` to verify the executable against the distributed checksum. For the alternative launcher, hash that executable by its actual filename. An executable checksum covers that file, so keep the complete verified unpacked folder together.
 
-**Windows manual and physical USB acceptance are pending.** The HTTP contract is unchanged. Postman tests the separately running Fastify server at `http://127.0.0.1:4317/api/health` and `http://127.0.0.1:4317/api/unknown`. A desktop-only launch uses IPC and leaves those URLs unreachable when Fastify is stopped.
+The [Day 2 manual acceptance report](docs/testing/day-2-manual-acceptance.md) records the owner’s completed Windows USB checks for the unpacked x64 application. The HTTP contract is unchanged. Postman tests the separately running Fastify server at `http://127.0.0.1:4317/api/health` and `http://127.0.0.1:4317/api/unknown`. A desktop-only launch uses IPC and leaves those URLs unreachable when Fastify is stopped.
 
 ### GitHub Actions Windows build
 
@@ -279,8 +277,16 @@ See the [OT database design and migration guide](docs/database.md) for the compl
 
 ## OT register REST API
 
-See the [OT register API contract and Postman examples](docs/ot-register-api.md). The Fastify development server initializes its isolated SQLite database before accepting requests. The desktop executable continues to use its existing health-only IPC.
+See the [OT register API contract and Postman examples](docs/ot-register-api.md). The Fastify development server initializes its isolated SQLite database before accepting requests. The desktop executable uses the same register service through secure IPC.
 
 ### OT duty entry REST API
 
 See the [duty API contract and synthetic Postman sequence](docs/ot-duty-api.md) for manual duty entry, calendar-day rows, and register protection cases.
+
+### Offline train and station lookup REST APIs
+
+See the [train API](docs/train-api.md) and [station API](docs/station-api.md) for CRUD, paginated search, and synthetic Postman examples. Manual duty entry remains available with an empty lookup cache. Historical duty snapshots retain their recorded names and codes when lookup records change.
+
+### Secure desktop business IPC
+
+The [Electron IPC guide](docs/electron-ipc.md) lists the channels, storage paths, and macOS and Windows acceptance steps.

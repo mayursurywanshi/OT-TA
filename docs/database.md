@@ -1,6 +1,6 @@
 # OT database foundation
 
-SQLite runs in the backend through built-in `node:sqlite`. The renderer has no database connection or filesystem path. The current Fastify and Electron health checks remain independent of SQLite. The [register REST service](ot-register-api.md) uses an isolated connection owned by the Fastify development server. The transport-independent service is available for future Electron IPC integration. This step provides a desktop connection factory. The existing health-only desktop entry point and packaged smoke command leave the application database unopened.
+SQLite runs in the backend through built-in `node:sqlite`. The renderer has no database connection or filesystem path. The current Fastify and Electron health checks remain independent of SQLite. The [register REST service](ot-register-api.md) uses an isolated connection owned by the Fastify development server. The [Electron IPC handlers](electron-ipc.md) reuse the transport-independent services. The main process owns a separate desktop connection and closes it at quit. Smoke runs use disposable storage.
 
 ## Relationships and field reference
 
@@ -42,7 +42,7 @@ Disk connections require SQLite's default `DELETE` rollback journal mode, with `
 
 Run `npm run db:init` to create and initialize the isolated development database, `npm run db:migrate` to apply pending migrations, `npm run db:status` for read-only verification, and `npm run test:database` for focused automated tests. To run database tests in Docker, use `npm run docker:test` or `docker compose -p ot-ta --env-file .env.example -f docker-compose.yml run --rm --no-deps -T app npm run test:database`. No reset command is provided.
 
-Database files, rollback journals, WAL and SHM sidecars, private local configuration, records, and print outputs stay outside Git, Docker contexts and Windows packaging inputs. Use synthetic data in tests. Do not place real names, P.F. numbers, account numbers or duty information in tracked configuration, fixtures or logs. Before the future desktop service is connected, extend the Electron Builder allowlist and package verifier for the required compiled database modules only.
+Database files, rollback journals, WAL and SHM sidecars, private local configuration, records, and print outputs stay outside Git, Docker contexts and Windows packaging inputs. Use synthetic data in tests. Do not place real names, P.F. numbers, account numbers or duty information in tracked configuration, fixtures or logs. Electron Builder and its package verifier allow the required compiled database modules. Application databases and their sidecars stay outside the package.
 
 ## Future OT screens and original register
 
@@ -82,3 +82,5 @@ Column 8 remains optional and keeps its original heading. On an applicable arriv
 See the [register REST API contract](ot-register-api.md) for register CRUD and manual Postman cases. Duty entry CRUD is pending.
 
 The [duty REST API](ot-duty-api.md) persists manual journey and row inputs using migration 1. It invalidates derived values when their inputs change. Rows reference the entry's train and timing snapshot; cross-register allocation and the future calculation engine remain pending.
+
+The [train API](train-api.md) uses the existing text train-number key and the [station API](station-api.md) uses the existing text station-code key. Station deletion clears matching optional cached train links through the original foreign key. Historical duty snapshots have independent values. Lookup management uses migration 1.

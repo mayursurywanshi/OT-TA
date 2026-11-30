@@ -44,6 +44,21 @@ describe("SQLite database foundation", () => {
     ).toBe(1);
   });
 
+  it("rejects a known migration version with a mismatched checksum", () => {
+    database.exec(
+      "INSERT INTO ot_registers(period_from) VALUES ('2026-12-25')",
+    );
+    database.exec(
+      "UPDATE schema_migrations SET checksum = hex(zeroblob(32)) WHERE version = 1",
+    );
+    expect(() => migrate(database)).toThrow("newer or incompatible");
+    expect(() => databaseHealth(database)).toThrow("newer or incompatible");
+    expect(
+      database.prepare("SELECT period_from FROM ot_registers").get()
+        ?.period_from,
+    ).toBe("2026-12-25");
+  });
+
   it("rolls back every migration in a failed pending batch", () => {
     const fresh = openDatabase(":memory:");
     try {

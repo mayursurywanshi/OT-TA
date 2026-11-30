@@ -23,7 +23,8 @@ async function requestHealth(
 export async function getBackendHealth(
   signal?: AbortSignal,
   request: typeof fetch = fetch,
-  bridge = globalThis.window?.otTa,
+  bridge: Pick<DesktopBridge, "getHealth"> | undefined = globalThis.window
+    ?.otTa,
 ) {
   signal?.throwIfAborted();
   // The desktop origin must fail closed if its preload is missing.

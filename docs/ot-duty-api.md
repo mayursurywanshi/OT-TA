@@ -216,4 +216,4 @@ Routes use shared strict Zod schemas. The transport-independent service coordina
 
 Changes to duty dates or types, journey identity, source times, or manual signing times invalidate stored entry calculations and derived row values. Adding, removing or moving rows invalidates derived row values. This clears Late Memo and preserves manual corrections. Description and rest-only edits preserve existing calculated data. Progressive recalculation after edits or deletion belongs to the future engine.
 
-The [database guide](database.md) preserves the original 14 columns, arrival tolerance and Late Memo rules, default signing times, eight-hour maintenance and 1,440-minute full transit rules. Departure tolerance and final OT eligibility remain pending. The service is reusable for future IPC; the Electron health-only bridge remains in place.
+The [database guide](database.md) preserves the original 14 columns, arrival tolerance and Late Memo rules, default signing times, eight-hour maintenance and 1,440-minute full transit rules. Departure tolerance and final OT eligibility remain pending. The service is also used by [Electron IPC](electron-ipc.md).

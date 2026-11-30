@@ -10,6 +10,12 @@ import { RegisterError } from "./modules/ot/common/ot.errors.js";
 import { registerOtRoutes } from "./modules/ot/register/register.routes.js";
 import { createRegisterService } from "./modules/ot/register/register.service.js";
 
+import { LookupError } from "./modules/train/common/lookup.errors.js";
+import { registerStationRoutes } from "./modules/train/station/station.routes.js";
+import { createStationService } from "./modules/train/station/station.service.js";
+import { registerTrainRoutes } from "./modules/train/train/train.routes.js";
+import { createTrainService } from "./modules/train/train/train.service.js";
+
 export function createApp(
   config: Environment,
   database?: { connection: DatabaseSync; owned?: boolean },
@@ -26,7 +32,7 @@ export function createApp(
   );
 
   server.setErrorHandler((error, _request, reply) => {
-    if (error instanceof RegisterError) {
+    if (error instanceof RegisterError || error instanceof LookupError) {
       return reply
         .code(error.statusCode)
         .send({ error: { code: error.code, message: error.message } });
@@ -68,10 +74,12 @@ export function createApp(
         const result = (schema as ZodType).safeParse(data);
         return result.success
           ? { value: result.data }
-          : { error: new Error("Invalid OT request.") };
+          : { error: new Error("Invalid request.") };
       });
       await registerOtRoutes(scope, service);
       await registerDutyRoutes(scope, createDutyService(database.connection));
+      registerTrainRoutes(scope, createTrainService(database.connection));
+      registerStationRoutes(scope, createStationService(database.connection));
     });
   }
   return server;

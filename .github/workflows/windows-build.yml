@@ -83,6 +83,8 @@ jobs:
             $result = Get-Content "$folder/.runtime/session/otta-smoke.json" -Raw | ConvertFrom-Json
             if ($result.arch -ne 'x64' -or $result.electron -ne $metadata.devDependencies.electron -or -not $result.sqlite -or
                 -not $result.rendererIsolated -or $result.retry -ne 'passed' -or
+                $result.business.operations -ne 20 -or -not $result.business.reopened -or
+                -not $result.business.snapshotsPreserved -or
                 $result.health.status -ne 'ok' -or $result.health.application -ne 'OT-TA' -or
                 $result.health.version -ne $version) {
               throw 'Unexpected packaged smoke result.'
