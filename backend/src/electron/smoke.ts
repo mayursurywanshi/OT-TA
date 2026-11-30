@@ -28,19 +28,55 @@ export async function runDesktopSmoke(
     );
   }
 
+  async function clickButton(label: string) {
+    const clicked: unknown = await contents.executeJavaScript(`(() => {
+      const button = Array.from(document.querySelectorAll("button")).find(
+        candidate => candidate.textContent.trim() === ${JSON.stringify(label)}
+      );
+      if (!button) return false;
+      button.click();
+      return true;
+    })()`);
+    assert.equal(clicked, true, `Smoke action unavailable: ${label}`);
+  }
+
+  await waitForPageText("Welcome");
+  await waitForPageText("Coming Soon");
+  await waitForPageText("Backend unavailable.");
+  await clickButton("Open OT");
+  await waitForPageText("OT Dashboard");
+  assert.equal(contents.getURL(), appUrl);
+  for (const [action, title] of [
+    ["Create Register", "New OT Register"],
+    ["Open Register", "OT Duty Register"],
+    ["View Registers", "Saved OT Registers"],
+    ["Open Preview", "Print Preview"],
+    ["View Documents", "Printed Documents"],
+  ]) {
+    assert.ok(action && title);
+    await clickButton(action);
+    assert.equal(
+      await contents.executeJavaScript(
+        'document.querySelector("main h1")?.textContent',
+      ),
+      title,
+    );
+    assert.equal(contents.getURL(), appUrl);
+    await clickButton("Back");
+    await waitForPageText("OT Dashboard");
+  }
+  await clickButton("Back");
+  await waitForPageText("Welcome");
+  await clickButton("Health verification");
   await waitForPageText("Railway Duty and Overtime Management System");
   await waitForPageText("Backend unavailable.");
   allowHealth();
-  const clicked: unknown = await contents.executeJavaScript(`(() => {
-    const retry = Array.from(document.querySelectorAll("button")).find(
-      button => button.textContent.trim() === "Retry connection"
-    );
-    if (!retry) return false;
-    retry.click();
-    return true;
-  })()`);
-  assert.equal(clicked, true);
+  await clickButton("Retry connection");
   await waitForPageText("Backend connected.");
+  await clickButton("Home");
+  await waitForPageText("Welcome");
+  await waitForPageText("Backend connected.");
+  assert.equal(contents.getURL(), appUrl);
   const health: unknown = await contents.executeJavaScript(
     "window.otTa.getHealth()",
   );

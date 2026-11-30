@@ -1,1 +1,161 @@
-export { default } from "./pages/verification/verification-page.js";
+import { Typography } from "@mui/material";
+import { useRef, useState } from "react";
+import { ApplicationLayout } from "./layouts/application-layout.js";
+import { HomePage } from "./modules/home/home-page.js";
+import {
+  OtDashboardPage,
+  OtDestinationPage,
+} from "./modules/ot/dashboard/ot-dashboard-page.js";
+import { NewRegisterPage } from "./modules/ot/register/new-register-page.js";
+import { DutyRegisterPage } from "./modules/ot/register/duty-register-page.js";
+import { SavedRegistersPage } from "./modules/ot/saved-registers/saved-registers-page.js";
+import { initialSavedRegisterQuery } from "./modules/ot/saved-registers/saved-register-query.js";
+import { PrintedDocumentsPage } from "./modules/ot/printed-documents/printed-documents-page.js";
+import { PrintPreviewPage } from "./modules/ot/print-preview/print-preview-page.js";
+import { NavigationActions } from "./navigation/navigation-actions.js";
+import { backScreen, initialScreen } from "./navigation/screens.js";
+import type { Screen } from "./navigation/screens.js";
+import VerificationPage from "./pages/verification/verification-page.js";
+import { useBackendConnection } from "./services/use-backend-connection.js";
+
+type Route = { screen: Screen; registerId?: number; justCreated?: boolean };
+
+export default function App() {
+  const [routes, setRoutes] = useState<Route[]>([{ screen: initialScreen }]);
+  const route = routes[routes.length - 1]!;
+  const { screen, registerId: selectedId = null, justCreated = false } = route;
+  const [savedQuery, setSavedQuery] = useState(initialSavedRegisterQuery);
+  const connection = useBackendConnection();
+  const shouldFocus = useRef(false);
+
+  function navigate(destination: Screen, registerId?: number) {
+    shouldFocus.current = true;
+    if (destination === initialScreen) {
+      setSavedQuery(initialSavedRegisterQuery);
+      setRoutes([{ screen: initialScreen }]);
+      return;
+    }
+    setRoutes((previous) => [
+      ...previous.slice(0, -1),
+      { ...route, justCreated: false },
+      { screen: destination, registerId },
+    ]);
+  }
+
+  function back() {
+    const previous = routes[routes.length - 2]?.screen ?? backScreen(screen);
+    if (previous === initialScreen || previous === "ot.dashboard")
+      setSavedQuery(initialSavedRegisterQuery);
+    shouldFocus.current = true;
+    setRoutes((current) =>
+      current.length > 1 ? current.slice(0, -1) : [{ screen: previous }],
+    );
+  }
+
+  function openCreated(id: number) {
+    shouldFocus.current = true;
+    setRoutes((previous) => [
+      ...previous.slice(0, -1),
+      { screen: "ot.register.duty", registerId: id, justCreated: true },
+    ]);
+  }
+
+  function focusScreen(node: HTMLDivElement | null) {
+    if (node && shouldFocus.current) {
+      shouldFocus.current = false;
+      node.focus();
+    }
+  }
+
+  function renderScreen() {
+    switch (screen) {
+      case initialScreen:
+        return (
+          <HomePage
+            connection={connection}
+            openOt={() => navigate("ot.dashboard")}
+            openDiagnostics={() => navigate("diagnostics")}
+          />
+        );
+      case "ot.dashboard":
+        return <OtDashboardPage connection={connection} open={navigate} />;
+      case "diagnostics":
+        return <VerificationPage connection={connection} />;
+      case "ot.register.saved":
+        return (
+          <SavedRegistersPage
+            query={savedQuery}
+            changeQuery={setSavedQuery}
+            connection={connection}
+            open={(id) => navigate("ot.register.duty", id)}
+            create={() => navigate("ot.register.new")}
+          />
+        );
+      case "ot.print.documents":
+        return (
+          <PrintedDocumentsPage
+            connection={connection}
+            openPreview={() => navigate("ot.print.preview")}
+          />
+        );
+      case "ot.print.preview":
+        return (
+          <PrintPreviewPage
+            initialId={selectedId}
+            connection={connection}
+            create={() => navigate("ot.register.new")}
+            savedRegisters={() => navigate("ot.register.saved")}
+          />
+        );
+      case "ot.register.duty":
+        return (
+          <DutyRegisterPage
+            key={selectedId}
+            id={selectedId}
+            justCreated={justCreated && selectedId !== null}
+            preview={() =>
+              navigate("ot.print.preview", selectedId ?? undefined)
+            }
+            connection={connection}
+            create={() => navigate("ot.register.new")}
+            savedRegisters={() => navigate("ot.register.saved")}
+          />
+        );
+      default:
+        return <OtDestinationPage screen={screen} />;
+    }
+  }
+
+  if (screen === "ot.register.new") {
+    return (
+      <div key={screen} tabIndex={-1} ref={focusScreen}>
+        <NewRegisterPage
+          back={back}
+          home={() => navigate(initialScreen)}
+          created={openCreated}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <ApplicationLayout
+      actions={
+        screen !== initialScreen && (
+          <NavigationActions back={back} home={() => navigate(initialScreen)} />
+        )
+      }
+      footer={
+        (screen === initialScreen || screen === "ot.dashboard") && (
+          <Typography variant="body2" color="text.secondary">
+            OT-TA · Offline desktop application
+          </Typography>
+        )
+      }
+    >
+      <div key={screen} tabIndex={-1} ref={focusScreen}>
+        {renderScreen()}
+      </div>
+    </ApplicationLayout>
+  );
+}

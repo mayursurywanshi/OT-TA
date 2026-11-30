@@ -149,3 +149,10 @@ packaging-output/
 *.sql
 *.sql.gz
 !backend/src/database/migrations/**/*.sql
+
+# Allow only the source files inside the Printed Documents feature directory.
+!frontend/src/modules/ot/printed-documents/
+frontend/src/modules/ot/printed-documents/*
+!frontend/src/modules/ot/printed-documents/printed-documents-page.tsx
+!frontend/src/modules/ot/printed-documents/document-filters.tsx
+!frontend/src/modules/ot/printed-documents/printed-documents.test.ts

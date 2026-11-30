@@ -1,0 +1,348 @@
+import {
+  Autocomplete,
+  Box,
+  Button,
+  Stack,
+  TextField,
+  Typography,
+} from "@mui/material";
+import { useEffect, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
+import {
+  ClockField,
+  DateField,
+} from "../../../components/common/civil-fields.js";
+import { ConfirmationDialog } from "../../../components/common/confirmation-dialog.js";
+import { ErrorState } from "../../../components/common/feedback.js";
+import { trainApi } from "../../train/train/train-api.js";
+import { RegisterEditDialog } from "../register/register-edit-dialog.js";
+import { useRegisterMutation } from "../register/register-mutation.js";
+import {
+  dailyChangeNotice,
+  dailyDefaults,
+  dailyDraft,
+  dailyTimes,
+  omitUnsetCreateFields,
+  visibleTimes,
+} from "./daily-duty-data.js";
+import type { CachedTrain, DailyDuty, TimeField } from "./daily-duty-data.js";
+import { dutyApi } from "./duty-api.js";
+import { DutyDateSelect, fieldGrid } from "./duty-fields.js";
+import { dutyLabels, dutyPayload } from "./duty-form-data.js";
+import type { Entry } from "./duty-form-data.js";
+
+type SpecialType = "MAINTENANCE" | "TR" | "LAP" | "IN_ROUTE";
+type Choice =
+  | { type: SpecialType; label: string }
+  | { type: "TRAIN_DUTY"; label: string; train: CachedTrain };
+const specialTypes: SpecialType[] = ["MAINTENANCE", "TR", "LAP", "IN_ROUTE"];
+const dailyGrid = {
+  ...fieldGrid,
+  gridTemplateColumns:
+    "repeat(auto-fit, minmax(min(100%, max(215px, 48%)), 1fr))",
+};
+const specialChoices: Choice[] = specialTypes.map((type) => ({
+  type,
+  label: dutyLabels[type],
+}));
+
+function DailyDutyChoice({
+  input,
+  change,
+}: {
+  input: DailyDuty;
+  change: (patch: Partial<DailyDuty>) => void;
+}) {
+  const [term, setTerm] = useState("");
+  const [result, setResult] = useState<{ term: string; choices: Choice[] }>();
+  const query = term.trim();
+  useEffect(() => {
+    if (!query) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      void trainApi.list({ search: query, limit: "10" }).then((response) => {
+        if (!current) return;
+        const choices: Choice[] = response.ok
+          ? response.data.items.map((train) => ({
+              type: "TRAIN_DUTY",
+              label: train.trainNumber,
+              train: {
+                number: train.trainNumber,
+                name: train.trainName,
+                fromCode: train.fromStationCode,
+                toCode: train.toStationCode,
+              },
+            }))
+          : [];
+        setResult({ term: query, choices });
+      });
+    }, 250);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [query]);
+
+  return (
+    <Autocomplete<Choice, false, false, true>
+      freeSolo
+      openOnFocus
+      options={[
+        ...specialChoices,
+        ...(result?.term === query ? result.choices : []),
+      ]}
+      getOptionKey={(option) =>
+        typeof option === "string" ? option : `${option.type}:${option.label}`
+      }
+      getOptionLabel={(option) =>
+        typeof option === "string" ? option : option.label
+      }
+      filterOptions={(options) => options}
+      inputValue={
+        input.type === "TRAIN_DUTY" ? input.number : dutyLabels[input.type]
+      }
+      onInputChange={(_, text, reason) => {
+        if (reason === "input" || reason === "clear") {
+          setTerm(text);
+          change({ type: "TRAIN_DUTY", number: text, cached: undefined });
+        }
+      }}
+      onChange={(_, option) => {
+        if (!option || typeof option === "string") return;
+        setTerm("");
+        change(
+          option.type === "TRAIN_DUTY"
+            ? {
+                type: option.type,
+                number: option.train.number,
+                cached: option.train,
+              }
+            : { type: option.type, cached: undefined },
+        );
+      }}
+      renderOption={(props, option) => {
+        const { key, ...attributes } = props;
+        return (
+          <li key={key} {...attributes}>
+            {option.label}
+            {option.type === "TRAIN_DUTY" && option.train.name
+              ? ` · ${option.train.name}`
+              : ""}
+          </li>
+        );
+      }}
+      renderInput={(params) => (
+        <TextField
+          {...params}
+          label="Train No. / Duty"
+          helperText="Type a train number or select a duty from the list."
+        />
+      )}
+    />
+  );
+}
+
+export function DailyDutyFields({
+  input,
+  dates,
+  change,
+}: {
+  input: DailyDuty;
+  dates: string[];
+  change: (patch: Partial<DailyDuty>) => void;
+}) {
+  const [showDates, setShowDates] = useState(false);
+  const [showInRouteSigning, setShowInRouteSigning] = useState(false);
+  const signingVisible =
+    showInRouteSigning ||
+    Boolean(input.clocks.manualSignOnAt || input.clocks.manualSignOffAt);
+  const fields = visibleTimes(input.type, signingVisible);
+  const differentDate = fields.some(
+    (key) =>
+      input.clocks[key] && input.dates[key] && input.dates[key] !== input.date,
+  );
+  function clockChange(key: TimeField, value: string) {
+    change({ clocks: { ...input.clocks, [key]: value } });
+  }
+
+  return (
+    <Stack spacing={2}>
+      <Box sx={dailyGrid}>
+        <DutyDateSelect
+          label="Date"
+          dates={dates}
+          value={input.date}
+          change={(date) => change({ date })}
+        />
+        <DailyDutyChoice input={input} change={change} />
+      </Box>
+      {input.type === "IN_ROUTE" && !signingVisible && (
+        <Button
+          sx={{ alignSelf: "start" }}
+          onClick={() => setShowInRouteSigning(true)}
+        >
+          Add signing times
+        </Button>
+      )}
+      {fields.length > 0 && (
+        <>
+          <Box sx={dailyGrid}>
+            {fields.map((key) => (
+              <Stack key={key} spacing={1}>
+                <ClockField
+                  label={dailyTimes[key]}
+                  value={input.clocks[key]}
+                  onChange={(event) => clockChange(key, event.target.value)}
+                />
+                {(showDates || differentDate) && (
+                  <DateField
+                    label={`${dailyTimes[key]} date`}
+                    value={input.dates[key] || input.date}
+                    onChange={(date) =>
+                      change({
+                        dates: {
+                          ...input.dates,
+                          [key]: date || undefined,
+                        },
+                      })
+                    }
+                  />
+                )}
+              </Stack>
+            ))}
+          </Box>
+          {!showDates && !differentDate && (
+            <Button
+              sx={{ alignSelf: "start" }}
+              onClick={() => setShowDates(true)}
+            >
+              Set dates for overnight times
+            </Button>
+          )}
+          {(showDates || differentDate) && (
+            <Typography variant="body2">
+              Choose the actual date for each entered time.
+            </Typography>
+          )}
+        </>
+      )}
+    </Stack>
+  );
+}
+
+export function DailyDutyDialog({
+  registerId,
+  dates,
+  entry,
+  close,
+  saved,
+  reconcile,
+}: {
+  registerId: number;
+  dates: string[];
+  entry?: Entry;
+  close: () => void;
+  saved: (entry: Entry) => void;
+  reconcile: () => void;
+}) {
+  const {
+    control,
+    getValues,
+    setValue,
+    handleSubmit,
+    formState: { isDirty },
+  } = useForm<{ daily: DailyDuty }>({
+    defaultValues: { daily: dailyDefaults(dates[0] ?? "", entry) },
+  });
+  const input = useWatch({ control, name: "daily" });
+  const mutation = useRegisterMutation();
+  const [issue, setIssue] = useState("");
+  const [confirmation, setConfirmation] = useState("");
+
+  function save(daily: DailyDuty, confirmed = false) {
+    setIssue("");
+    if (
+      daily.type === "TRAIN_DUTY" &&
+      !daily.number.trim() &&
+      !(entry?.type === "TRAIN_DUTY" && entry.train.number === null)
+    ) {
+      setIssue("Enter a train number or select a special duty.");
+      return;
+    }
+    if (
+      daily.type === "TRAIN_DUTY" &&
+      !daily.cached &&
+      daily.number.trim() !== entry?.train.number &&
+      specialChoices.some(
+        (choice) =>
+          choice.label.toLowerCase() === daily.number.trim().toLowerCase(),
+      )
+    ) {
+      setIssue("Select the special duty from the list.");
+      return;
+    }
+    const payload = dutyPayload(dailyDraft(daily, entry), entry);
+    if (!payload.parsed.success) {
+      const key = payload.parsed.error.issues[0]?.path[0];
+      if (key && key in dailyTimes)
+        setIssue(`Enter a valid ${dailyTimes[key as TimeField]} in HH:MM.`);
+      else
+        setIssue(
+          key === "trainNumber"
+            ? "Enter a train number of at most 64 characters."
+            : "Check the date and duty fields. Save requires a valid change.",
+        );
+      return;
+    }
+    const notice = dailyChangeNotice(daily, entry);
+    if (notice && !confirmed) {
+      setConfirmation(notice);
+      return;
+    }
+    if (payload.kind === "create") {
+      const data = omitUnsetCreateFields(payload.parsed.data);
+      void mutation.submit(() => dutyApi.create(registerId, data), saved);
+    } else if (entry?.registerId === registerId) {
+      const data = payload.parsed.data;
+      void mutation.submit(() => dutyApi.update(entry.id, data), saved);
+    }
+  }
+
+  return (
+    <RegisterEditDialog
+      title={entry ? "Edit Duty Entry" : "Add Duty Entry"}
+      dirty={isDirty}
+      allowUnchanged={!entry}
+      mutation={mutation}
+      onSubmit={(event) => void handleSubmit(({ daily }) => save(daily))(event)}
+      close={close}
+      reconcile={reconcile}
+      saveLabel={entry ? "Save changes" : "Save Duty Entry"}
+    >
+      <DailyDutyFields
+        input={input}
+        dates={dates}
+        change={(patch) =>
+          setValue(
+            "daily",
+            { ...getValues("daily"), ...patch },
+            { shouldDirty: true },
+          )
+        }
+      />
+      {issue && <ErrorState message={issue} />}
+      <ConfirmationDialog
+        open={Boolean(confirmation)}
+        title="Confirm duty change?"
+        message={confirmation}
+        cancelLabel="Continue Editing"
+        confirmLabel="Save change"
+        onCancel={() => setConfirmation("")}
+        onConfirm={() => {
+          setConfirmation("");
+          save(getValues("daily"), true);
+        }}
+      />
+    </RegisterEditDialog>
+  );
+}

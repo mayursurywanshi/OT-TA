@@ -1,5 +1,7 @@
 #root {
   min-height: 100dvh;
-  display: grid;
-  align-items: center;
+}
+
+.tabular-value {
+  font-variant-numeric: tabular-nums;
 }

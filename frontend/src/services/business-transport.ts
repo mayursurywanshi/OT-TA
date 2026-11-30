@@ -37,9 +37,11 @@ export async function businessRequest<T>(
     if (bridge || globalThis.location?.protocol === "otta:") {
       if (!bridge) return unavailable;
       const result = await desktop(bridge);
-      return result.ok
-        ? { ok: true, data: schema.parse(result.data) }
-        : { ok: false, error: errorSchema.parse(result.error) };
+      if (result.ok === true)
+        return { ok: true, data: schema.parse(result.data) };
+      if (result.ok === false)
+        return { ok: false, error: errorSchema.parse(result.error) };
+      return unavailable;
     }
 
     const response = await fetch(path, {

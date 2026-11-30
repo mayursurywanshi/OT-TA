@@ -129,7 +129,7 @@ Codex runs automated frontend service tests and Fastify injection tests. ChatGPT
 
 ### Desktop architecture and current limits
 
-The Electron main process creates the application window, controls lifecycle and portable storage, serves compiled assets through `otta://app/index.html`, and handles health plus the 20 allowlisted business IPC channels. The sandboxed CommonJS preload exposes typed methods under `window.otTa`. The existing React screen uses this bridge in desktop mode and the Vite proxy in browser development. Both transports use the same health logic and response schema. Desktop mode runs without an HTTP listener, Vite, a browser, Docker, or internet access once Electron is installed.
+The Electron main process creates the application window, controls lifecycle and portable storage, serves compiled assets through `otta://app/index.html`, and handles health plus the 20 allowlisted business IPC channels. The sandboxed CommonJS preload exposes typed methods under `window.otTa`. The React dashboard shares its health status with the Health verification screen. Both use the bridge in desktop mode and the Vite proxy in browser development. See the [main dashboard guide](docs/frontend/main-dashboard.md) and the [OT Dashboard guide](docs/frontend/ot-dashboard.md) and [New OT Register guide](docs/frontend/new-ot-register.md) and [OT Duty Register guide](docs/frontend/ot-duty-register.md) and [Saved OT Registers guide](docs/frontend/saved-ot-registers.md) for local acceptance. Both transports use the same health logic and response schema. Desktop mode runs without an HTTP listener, Vite, a browser, Docker, or internet access once Electron is installed.
 
 | Command                               | Purpose                                                                                                                                           |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -182,12 +182,14 @@ If the daemon is unavailable, check whether Docker Desktop is running and inspec
 | --- | -------------------------------------------------------------------------------------------------------- |
 | 1   | Establish the scaffold, local Git security, private GitHub connection, and frontend/backend health flow. |
 | 2   | Scaffold the Electron desktop shell. Verify SQLite inside Electron and try a Windows package early.      |
-| 3   | Implement manual employee entry and the 14-day OT register.                                              |
-| 4   | Implement duty entry and progressive duty hours. Integrate confirmed OT rules when available.            |
-| 5   | Add A4 landscape output, automatic pen-drive saving, and page carry-forward.                             |
-| 6   | Complete manual train entry and integrate optional lookup if the provider is confirmed.                  |
+| 3   | Build the OT frontend, connect existing REST and IPC adapters, and prepare preview foundations.          |
+| 4   | Plan and implement confirmed OT calculations and duty rules.                                             |
+| 5   | Integrate and verify confirmed rules and resolve optional train-provider requirements.                   |
+| 6   | Add A4 landscape printing, PDF saving on USB, carry-forward and document history.                        |
 | 7   | Run automated checks and test the offline workflow and portable package on Windows.                      |
 | 8   | Address acceptance findings and prepare the Phase 1 release. Record Phase 2 TA requirements separately.  |
+
+See the [frontend architecture](docs/frontend/architecture.md) and [Day 3 implementation plan](docs/frontend/day-3-development-plan.md) for screen scope, dependencies and acceptance criteria. Later-day sequencing remains subject to owner confirmation.
 
 ## Pending decisions
 
@@ -290,3 +292,11 @@ See the [train API](docs/train-api.md) and [station API](docs/station-api.md) fo
 ### Secure desktop business IPC
 
 The [Electron IPC guide](docs/electron-ipc.md) lists the channels, storage paths, and macOS and Windows acceptance steps.
+
+## OT Register Print Preview
+
+Review saved registers in the read-only A4 landscape preview from the OT Dashboard or an open Duty Register. See the [preview and isolated acceptance guide](docs/frontend/print-preview.md). Printing and PDF generation are pending.
+
+**Printed Documents** shows the document availability notice, disabled filters, and a shortcut to Print Preview. See the [Printed Documents guide](docs/frontend/printed-documents.md).
+
+See the [frontend integration guide](docs/frontend/frontend-integration.md) for the REST and IPC coverage matrix and isolated end-to-end acceptance.
