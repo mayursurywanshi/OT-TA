@@ -1,0 +1,148 @@
+import { z } from "zod";
+
+export const dutyTypes = z.enum([
+  "TRAIN_DUTY",
+  "MAINTENANCE",
+  "IN_ROUTE",
+  "TR",
+  "LAP",
+  "OTHER",
+]);
+export const dutyDate = z.iso.date().refine((value) => value >= "0001-01-01");
+const civilTime = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/)
+  .refine((value) => dutyDate.safeParse(value.slice(0, 10)).success);
+const text = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .transform((value) => value || null)
+    .nullable()
+    .optional();
+const timing = civilTime.nullable().optional();
+const duration = z.number().int().nonnegative().nullable().optional();
+const id = z.number().int().positive();
+
+export const dutyHeader = z.strictObject({
+  dutyType: dutyTypes,
+  dutyDate,
+  description: text(240),
+  journeyDate: dutyDate.nullable().optional(),
+  trainNumber: text(64),
+  trainName: text(120),
+  fromStationCode: text(32),
+  fromStationName: text(120),
+  toStationCode: text(32),
+  toStationName: text(120),
+  trainSource: text(120),
+  trainRetrievedAt: z.iso.datetime().nullable().optional(),
+  scheduledDepartureAt: timing,
+  scheduledArrivalAt: timing,
+  actualDepartureAt: timing,
+  actualArrivalAt: timing,
+  manualSignOnAt: timing,
+  manualSignOffAt: timing,
+});
+export const dutyRow = z.strictObject({
+  dutyDate,
+  manualDutyMinutes: duration,
+  progressiveOverrideMinutes: duration,
+  outStationRestMinutes: duration,
+  homeStationRestMinutes: duration,
+  periodicRestMinutes: duration,
+  nightInBed: z.boolean().nullable().optional(),
+  periodicRestNote: text(240),
+});
+const rowPatch = dutyRow
+  .partial()
+  .extend({ id })
+  .refine((value) => Object.keys(value).length > 1);
+export const createDutyBody = dutyHeader.extend({
+  rows: z.array(dutyRow).optional(),
+});
+export const updateDutyBody = dutyHeader
+  .partial()
+  .extend({
+    rows: z
+      .strictObject({
+        add: z.array(dutyRow).optional(),
+        update: z.array(rowPatch).optional(),
+        remove: z.array(id).optional(),
+      })
+      .refine(({ add, update, remove }) =>
+        Boolean(add?.length || update?.length || remove?.length),
+      )
+      .optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0);
+export const dutyListQuery = z.strictObject({
+  dutyType: dutyTypes.optional(),
+  date: dutyDate.optional(),
+});
+export const emptyDutyQuery = z.strictObject({});
+
+const nullableText = z.string().nullable();
+const nullableInteger = z.number().int().nullable();
+const audit = { createdAt: z.string(), updatedAt: z.string() };
+const rowResponse = z.object({
+  ...audit,
+  id,
+  registerId: id,
+  dutyEntryId: id,
+  dutyDate: z.string(),
+  order: z.number().int(),
+  runningMinutes: nullableInteger,
+  calculatedDutyMinutes: nullableInteger,
+  lateMemo: z.boolean(),
+  overrides: z.object({
+    dutyMinutes: nullableInteger,
+    progressiveMinutes: nullableInteger,
+  }),
+  rest: z.object({
+    outStationMinutes: nullableInteger,
+    homeStationMinutes: nullableInteger,
+    periodicMinutes: nullableInteger,
+    nightInBed: z.boolean().nullable(),
+    periodicNote: nullableText,
+  }),
+});
+const station = z.object({ code: nullableText, name: nullableText });
+export const dutyResponse = z.object({
+  ...audit,
+  id,
+  registerId: id,
+  order: z.number().int(),
+  type: dutyTypes,
+  dutyDate: z.string(),
+  journeyDate: nullableText,
+  description: nullableText,
+  train: z.object({
+    number: nullableText,
+    name: nullableText,
+    from: station,
+    to: station,
+    source: nullableText,
+    retrievedAt: nullableText,
+  }),
+  timings: z.object({
+    scheduledDepartureAt: nullableText,
+    scheduledArrivalAt: nullableText,
+    actualDepartureAt: nullableText,
+    actualArrivalAt: nullableText,
+    recordedDepartureAt: nullableText,
+    recordedArrivalAt: nullableText,
+    calculatedSignOnAt: nullableText,
+    calculatedSignOffAt: nullableText,
+    departureDelayMinutes: nullableInteger,
+    arrivalDelayMinutes: nullableInteger,
+  }),
+  overrides: z.object({ signOnAt: nullableText, signOffAt: nullableText }),
+  rows: z.array(rowResponse),
+});
+export type DutyHeader = z.infer<typeof dutyHeader>;
+export type DutyRowInput = z.infer<typeof dutyRow>;
+export type CreateDuty = z.infer<typeof createDutyBody>;
+export type UpdateDuty = z.infer<typeof updateDutyBody>;
+export type DutyList = z.infer<typeof dutyListQuery>;

@@ -24,16 +24,18 @@ OT-TA is an offline-first desktop application for digitizing railway employee du
 
 ## Project structure
 
-| Location                                 | Contents at this step                                                                                        |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `frontend/index.html`, `frontend/src`    | React entry point, Material UI verification screen, health API service, styles, and frontend service tests   |
-| `backend/src`, `backend/tests`           | Fastify application factory and listener, environment validation, health route, and backend tests            |
-| `shared/constants`, `shared/validations` | Public application identity and typed health response schema                                                 |
-| `scripts/security`, `.githooks`          | Local Gitleaks setup, verification scripts, and Git hooks                                                    |
-| `.github/workflows`                      | Reserved for future CI workflows                                                                             |
-| Repository root                          | One npm manifest and lockfile, one local environment file, and shared build, test, and quality configuration |
+| Location                                                 | Contents at this step                                                                                        |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `frontend/index.html`, `frontend/src`                    | React entry point, verification page, shared health API service, and styles                                  |
+| `backend/src`, `backend/tests`                           | Fastify and Electron entry points, database infrastructure, OT features, and tests grouped by area           |
+| `shared/constants`, `shared/types`, `shared/validations` | Public application identity, desktop and OT types, and validation schemas                                    |
+| `scripts/security`, `.githooks`                          | Local Gitleaks setup, verification scripts, and Git hooks                                                    |
+| `.github/workflows`                                      | Reserved for future CI workflows                                                                             |
+| Repository root                                          | One npm manifest and lockfile, one local environment file, and shared build, test, and quality configuration |
 
 The empty OT, TA, database, Electron, train, and print directories are reserved for later steps.
+
+See the [feature-based architecture and complete source tree](docs/architecture.md) for code placement and import conventions.
 
 ## Offline operation and Windows deployment
 
@@ -270,3 +272,15 @@ Use `Get-FileHash -Algorithm SHA256 -LiteralPath .\OT-TA.exe` to verify the exec
 After an explicitly approved secure commit and push, open **Actions → Windows portable proof of concept → Run workflow**. The workflow uses a Windows x64 hosted runner, the Node.js version from `.nvmrc`, and `npm ci`. It runs quality checks, verifies Gitleaks against its official checksum, scans desktop inputs, inspects the unpacked and extracted portable payloads, and runs both packages on temporary copies. It uploads verified packages as workflow artifacts with five-day retention. It has read-only repository permissions and no release publishing or deployment step.
 
 Private-repository hosted runner time and artifact storage count against the owner's GitHub plan limits and may incur charges. Check the account's usage and budget before dispatching. [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
+
+## OT database foundation
+
+See the [OT database design and migration guide](docs/database.md) for the complete schema, storage and migration commands, and finalized register and future screen requirements. The existing HTTP and IPC health checks remain independent of SQLite.
+
+## OT register REST API
+
+See the [OT register API contract and Postman examples](docs/ot-register-api.md). The Fastify development server initializes its isolated SQLite database before accepting requests. The desktop executable continues to use its existing health-only IPC.
+
+### OT duty entry REST API
+
+See the [duty API contract and synthetic Postman sequence](docs/ot-duty-api.md) for manual duty entry, calendar-day rows, and register protection cases.

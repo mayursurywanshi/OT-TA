@@ -9,14 +9,14 @@ import {
 import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { handleHealth } from "../src/electron/ipc.js";
-import { assetPath } from "../src/electron/protocol.js";
+import { handleHealth } from "../../src/electron/ipc.js";
+import { assetPath } from "../../src/electron/protocol.js";
 import {
   descendant,
   prepareStorage,
   resolveStorage,
-} from "../src/electron/storage.js";
-import { getHealth } from "../src/services/health.js";
+} from "../../src/electron/storage.js";
+import { getHealth } from "../../src/services/health.js";
 
 describe("desktop health", () => {
   it("uses the same health logic as HTTP", () => {

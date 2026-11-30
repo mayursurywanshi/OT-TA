@@ -1,8 +1,19 @@
+import type { ZodType } from "zod";
+import type { DatabaseSync } from "node:sqlite";
 import Fastify, { LogController } from "fastify";
 import type { Environment } from "./config/environment.js";
 import { registerHealthRoute } from "./routes/health.js";
 
-export function createApp(config: Environment) {
+import { registerDutyRoutes } from "./modules/ot/duty-entry/duty.routes.js";
+import { createDutyService } from "./modules/ot/duty-entry/duty.service.js";
+import { RegisterError } from "./modules/ot/common/ot.errors.js";
+import { registerOtRoutes } from "./modules/ot/register/register.routes.js";
+import { createRegisterService } from "./modules/ot/register/register.service.js";
+
+export function createApp(
+  config: Environment,
+  database?: { connection: DatabaseSync; owned?: boolean },
+) {
   const server = Fastify({
     logger: config.NODE_ENV !== "test",
     logController: new LogController({ disableRequestLogging: true }),
@@ -15,6 +26,11 @@ export function createApp(config: Environment) {
   );
 
   server.setErrorHandler((error, _request, reply) => {
+    if (error instanceof RegisterError) {
+      return reply
+        .code(error.statusCode)
+        .send({ error: { code: error.code, message: error.message } });
+    }
     const status =
       typeof error === "object" && error !== null && "statusCode" in error
         ? error.statusCode
@@ -42,5 +58,21 @@ export function createApp(config: Environment) {
   });
 
   registerHealthRoute(server, config);
+  if (database) {
+    if (database.owned) {
+      server.addHook("onClose", async () => database.connection.close());
+    }
+    const service = createRegisterService(database.connection);
+    server.register(async (scope) => {
+      scope.setValidatorCompiler(({ schema }) => (data: unknown) => {
+        const result = (schema as ZodType).safeParse(data);
+        return result.success
+          ? { value: result.data }
+          : { error: new Error("Invalid OT request.") };
+      });
+      await registerOtRoutes(scope, service);
+      await registerDutyRoutes(scope, createDutyService(database.connection));
+    });
+  }
   return server;
 }

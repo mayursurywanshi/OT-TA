@@ -1,5 +1,8 @@
 import { createApp } from "./app.js";
 import { loadEnvironment } from "./config/environment.js";
+import { initializeDatabase } from "./database/connection.js";
+import { developmentDatabasePath } from "./database/location.js";
+import { safeDatabaseError } from "./database/migrations.js";
 
 let config;
 try {
@@ -11,7 +14,17 @@ try {
   process.exit(1);
 }
 
-const server = createApp(config);
+let database;
+try {
+  database = initializeDatabase(developmentDatabasePath(process.cwd(), true));
+} catch (error) {
+  console.error(
+    safeDatabaseError(error, "Unable to initialize the development database.")
+      .message,
+  );
+  process.exit(1);
+}
+const server = createApp(config, { connection: database, owned: true });
 
 async function stop() {
   try {

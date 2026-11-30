@@ -22,8 +22,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint frontend/src backend/src backend/tests shared *.config.ts eslint.config.mjs",
-    "format": "prettier --write \"frontend/**/*.{html,ts,tsx,css}\" \"backend/**/*.{ts,cts}\" \"shared/**/*.ts\" \"*.config.{ts,mjs}\" \"tsconfig*.json\" package.json README.md docker-compose.yml electron-builder.yml .github/workflows/windows-build.yml \"scripts/packaging/*.mjs\"",
-    "format:check": "prettier --check \"frontend/**/*.{html,ts,tsx,css}\" \"backend/**/*.{ts,cts}\" \"shared/**/*.ts\" \"*.config.{ts,mjs}\" \"tsconfig*.json\" package.json README.md docker-compose.yml electron-builder.yml .github/workflows/windows-build.yml \"scripts/packaging/*.mjs\"",
+    "format": "prettier --write \"frontend/**/*.{html,ts,tsx,css}\" \"backend/**/*.{ts,cts}\" \"shared/**/*.ts\" \"*.config.{ts,mjs}\" \"tsconfig*.json\" package.json README.md docker-compose.yml electron-builder.yml .github/workflows/windows-build.yml \"scripts/packaging/*.mjs\" \"docs/*.md\"",
+    "format:check": "prettier --check \"frontend/**/*.{html,ts,tsx,css}\" \"backend/**/*.{ts,cts}\" \"shared/**/*.ts\" \"*.config.{ts,mjs}\" \"tsconfig*.json\" package.json README.md docker-compose.yml electron-builder.yml .github/workflows/windows-build.yml \"scripts/packaging/*.mjs\" \"docs/*.md\"",
     "docker:build": "docker compose -p ot-ta --env-file .env.example -f docker-compose.yml build app",
     "docker:up": "docker compose -p ot-ta --env-file .env.example -f docker-compose.yml up --build --wait app",
     "docker:down": "docker compose -p ot-ta --env-file .env.example -f docker-compose.yml down",
@@ -35,7 +35,11 @@
     "dev:desktop": "npm run build:desktop && npm run start:desktop --",
     "package:win": "npm run package:win:dir && npm run package:win:portable",
     "package:win:dir": "npm run build:desktop && electron-builder --config electron-builder.yml --win dir --x64 --publish never",
-    "package:win:portable": "npm run build:desktop && electron-builder --config electron-builder.yml --win portable --x64 --publish never --config.directories.output=packaging-output/portable"
+    "package:win:portable": "npm run build:desktop && electron-builder --config electron-builder.yml --win portable --x64 --publish never --config.directories.output=packaging-output/portable",
+    "db:init": "tsx backend/src/database/cli.ts init",
+    "db:migrate": "tsx backend/src/database/cli.ts migrate",
+    "db:status": "tsx backend/src/database/cli.ts status",
+    "test:database": "vitest run backend/tests/database/database.test.ts"
   },
   "dependencies": {
     "@emotion/react": "11.14.0",
