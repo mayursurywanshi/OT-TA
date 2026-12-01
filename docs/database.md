@@ -22,7 +22,7 @@ All business tables have required `created_at TEXT` and `updated_at TEXT`, defau
 
 Duty types are `TRAIN_DUTY`, `MAINTENANCE`, `IN_ROUTE`, `TR`, `LAP`, and `OTHER`. Entry positions are unique within a register. Row positions are unique within a register and date. A duty entry can have at most one row for a given calendar date. The composite relationship prevents a row from pointing to an entry in a different register. Register and entry deletes cascade to their child records. Triggers enforce that entry and row duty dates remain inside their register, including when the period is edited. Journey timestamps may span midnight or cross the register boundary. Explicit indexes cover register period and train station lookups. Unique constraints also index entry order and dated row lookups. There is no fixed row limit.
 
-Persist source snapshots, recorded times, calculated signing times, per-day calculated values, and manual corrections independently. Effective duty uses the manual value when present. Progressive totals are derived in date and row order, with a manual override establishing a new baseline, including zero for a reset. Aggregate entry and register totals are derived from relevant rows. Future service transactions must update the entry, regenerate affected rows, preserve explicit overrides where still applicable, and update audit timestamps together. Rerun progressive derivation for later rows after edits or deletes. Unknown values stay null rather than becoming zero.
+Persist source snapshots, recorded times, calculated signing times, per-day calculated values, and manual corrections independently. Effective duty uses the manual value when present. Progressive totals are derived in date and row order, with a manual override establishing a new baseline, including zero for a reset. Aggregate entry and register totals are derived from relevant rows. Calculation-affecting service transactions update the entry, regenerate affected rows, preserve explicit overrides where still applicable, and update audit timestamps together. Rerun progressive derivation for later rows after edits or deletes. Unknown values stay null rather than becoming zero.
 
 ## Connection, migrations and storage
 
@@ -69,9 +69,9 @@ Use direct row and column entry on the duty register. Limit the date dropdown to
 
 Column 8 remains optional and keeps its original heading. On an applicable arrival-day row it may display Late Memo. The flag is independent of the numeric duration. Rest fields are manual and can remain blank.
 
-## Future calculation rules
+## Calculation rules
 
-- For scheduled arrival 09:00, actual 09:15 keeps recorded 09:00. Actual 09:16 records 09:16, and actual 10:30 records 10:30. The arrival delay must be strictly greater than 15 minutes for Late Memo and for actual arrival to replace scheduled arrival. Early arrival currently keeps the scheduled time. Missing actual timing stays unknown. The departure tolerance needs explicit confirmation.
+- For scheduled arrival 09:00, actual 09:15 keeps recorded 09:00. Actual 09:16 records 09:16, and actual 10:30 records 10:30. The arrival delay must be strictly greater than 15 minutes for Late Memo and for actual arrival to replace scheduled arrival. Early arrival currently keeps the scheduled time. Missing actual timing stays unknown. Recorded departure uses actual departure.
 - Default signing on is 60 minutes before recorded departure. Default signing off is 60 minutes after recorded arrival. Staff can override either value.
 - Maintenance signing on is manual, and signing off defaults to eight hours later. Maintenance duration is eight hours, including midnight crossing.
 - TR and LAP are manually selected, with zero duty minutes and no progressive increase. TR eligibility is outside this scope.
@@ -79,8 +79,22 @@ Column 8 remains optional and keeps its original heading. On an applicable arriv
 - Calculations belong in the backend and must support overnight and multi-day duties, multiple journeys per day, corrected duty minutes, and progressive adjustments. Display time of day as HH:MM, and allow durations above 24 hours.
 - The final OT eligibility formula remains pending. Payment, salary, login, a separate employee master, backup, restore, and encryption are outside this scope.
 
-See the [register REST API contract](ot-register-api.md) for register CRUD and manual Postman cases. Duty entry CRUD is pending.
+See the [register REST API contract](ot-register-api.md) for register CRUD and manual Postman cases.
 
-The [duty REST API](ot-duty-api.md) persists manual journey and row inputs using migration 1. It invalidates derived values when their inputs change. Rows reference the entry's train and timing snapshot; cross-register allocation and the future calculation engine remain pending.
+The [duty REST API](ot-duty-api.md) runs the shared calculation engine for source edits. Rows reference their entry’s train and timing snapshot. Cross-register transfers remain outside this integration.
 
 The [train API](train-api.md) uses the existing text train-number key and the [station API](station-api.md) uses the existing text station-code key. Station deletion clears matching optional cached train links through the original foreign key. Historical duty snapshots have independent values. Lookup management uses migration 1.
+
+## Migration 2 calculation metadata
+
+Migration 2 adds the following objects. Existing values and IDs are preserved, and historical classifications start unknown.
+
+| Addition                                  | Purpose                                                                                                                              |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `ot_registers.calculation_managed`        | Starts at 0. The first successful calculation-affecting operation activates the register read model.                                 |
+| `ot_duty_entries.in_route_classification` | Stores the explicit classification. The default is `unknown`.                                                                        |
+| `ot_duty_rows.late_memo_state`            | Stores `required`, `not-required` or `unknown`. The legacy Boolean remains available.                                                |
+| `ot_duty_rows.generated`                  | Distinguishes system-generated dates from manually created rows. Existing rows are treated as manual.                                |
+| `ot_duty_row_sequence`                    | Allocates permanent row IDs above the legacy maximum and all IDs allocated since the migration. It advances in the duty transaction. |
+
+Existing timing and row columns store calculated output from a completed plan. Effective values, row projections and progressive minutes are derived. Safe incomplete drafts retain source and manual fields. Reading a register never activates its calculations or changes its records.

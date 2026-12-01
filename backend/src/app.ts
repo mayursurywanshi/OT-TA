@@ -33,9 +33,15 @@ export function createApp(
 
   server.setErrorHandler((error, _request, reply) => {
     if (error instanceof RegisterError || error instanceof LookupError) {
-      return reply
-        .code(error.statusCode)
-        .send({ error: { code: error.code, message: error.message } });
+      return reply.code(error.statusCode).send({
+        error: {
+          code: error.code,
+          message: error.message,
+          ...(error instanceof RegisterError && error.issues
+            ? { issues: error.issues }
+            : {}),
+        },
+      });
     }
     const status =
       typeof error === "object" && error !== null && "statusCode" in error

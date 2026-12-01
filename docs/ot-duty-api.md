@@ -14,7 +14,7 @@ IDs are positive decimal safe integers. Query parameters are accepted only on li
 
 ## Request fields
 
-Create requires `dutyType` and `dutyDate`. PATCH accepts any of the header fields and explicit row operations. Unknown fields, client-managed IDs, ordering, calculated data, timestamps, and register reassignment are rejected.
+Create requires `dutyType` and `dutyDate`. PATCH accepts any of the header fields and explicit row operations. Unknown fields, client-managed IDs, entry ordering, calculated data, timestamps, and register reassignment are rejected.
 
 | Fields                                                                                                                    | Type and behavior                                                                               |
 | ------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -36,17 +36,17 @@ Train and journey fields are accepted for `TRAIN_DUTY` and `IN_ROUTE` without a 
 
 Each new row requires `dutyDate` inside the register. Optional nullable fields are `manualDutyMinutes`, `progressiveOverrideMinutes`, `outStationRestMinutes`, `homeStationRestMinutes`, and `periodicRestMinutes` as nonnegative integers, `nightInBed` as a Boolean, and `periodicRestNote` as trimmed text up to 240 characters. Minutes may exceed 1,440. Null represents missing or cleared data and zero represents an explicit value. Train, station, and timing context belongs to the parent entry. The current row schema has no per-row timestamp or train snapshot columns.
 
-Create accepts `rows` as an optional array. An omitted or empty array creates no rows. PATCH accepts `rows` as an object with at least one nonempty operation list:
+Create accepts `rows` as an optional array. An omitted or empty array lets the service generate rows when the register has a complete plan. PATCH accepts `rows` as an object with at least one nonempty operation list:
 
 - `add` takes new row objects without IDs.
 - `update` takes objects with the row `id` and at least one row field. Omitted values and creation timestamps are preserved, and a moved row retains its ID.
 - `remove` takes row IDs.
 
-IDs must belong to the entry and may appear in only one operation. Removal happens before updates in supplied order, then additions. A date move into a still-occupied date is rejected by SQLite. Omitted rows are preserved. The whole PATCH rolls back if any operation fails. Journey dates and complete timestamps can cross register boundaries, while stored rows stay within the selected register. Future allocation across registers requires business-rule approval.
+IDs must belong to the entry and may appear in only one operation. Removal happens before updates in supplied order, then additions. A date move into a still-occupied date is rejected by SQLite. Omitted rows are preserved. The whole PATCH rolls back if any operation fails. Journey dates are independent source values. A calculation that projects duty outside the selected period fails with a conflict.
 
 ## Response
 
-POST, GET by ID, and PATCH return this shape. Audit timestamps are UTC. Recorded and calculated fields are server-owned. Uncalculated timings, delays, and durations remain null, except for the defined zero on TR and LAP rows. In the current SQLite schema `lateMemo: false` is the default unset flag. A signed stored delay may be negative.
+POST, GET by ID, and PATCH return this shape. Audit timestamps are UTC. Recorded and calculated fields are server-owned. Uncalculated timings, delays, and durations remain null, except for the defined zero on TR and LAP rows. The authoritative Late Memo state distinguishes historical or unresolved information from a known outcome. A signed stored delay may be negative.
 
 ```json
 {
@@ -217,3 +217,11 @@ Routes use shared strict Zod schemas. The transport-independent service coordina
 Changes to duty dates or types, journey identity, source times, or manual signing times invalidate stored entry calculations and derived row values. Adding, removing or moving rows invalidates derived row values. This clears Late Memo and preserves manual corrections. Description and rest-only edits preserve existing calculated data. Progressive recalculation after edits or deletion belongs to the future engine.
 
 The [database guide](database.md) preserves the original 14 columns, arrival tolerance and Late Memo rules, default signing times, eight-hour maintenance and 1,440-minute full transit rules. Departure tolerance and final OT eligibility remain pending. The service is also used by [Electron IPC](electron-ipc.md).
+
+## Calculation fields and conflicts
+
+Create and PATCH accept optional `inRouteClassification` for `IN_ROUTE`. Its values are `full-transit-day`, `partial-day` and `unknown` (the default). In a row update, optional nonnegative integer `order` changes physical position. An occupied position on the same date swaps with the affected row. Existing physical IDs remain attached to their manual values. A complete plan creates required dates and can retire obsolete generated dates with no manual fields. A still-required generated date cannot be removed.
+
+The entry retains `timings` and `overrides`. The additive `calculation` object contains a register-wide `status` (`legacy`, `incomplete`, `completed` or `conflict`), structured `issues`, calculated and effective signing endpoints, and `closingProgressiveMinutes`. A row exposes its system-generated provenance in `generated`, authoritative `lateMemoState` and, where available, `calculation` with `dutyState`, `effectiveDutyMinutes`, calculated and effective progressive minutes, `column8Marker` and `journeyProjection`. Existing `calculatedDutyMinutes` and `overrides.dutyMinutes` retain their meanings. In the projection, `not-applicable` calls for a dash. `unknown` and `unresolved` have no value. The legacy Late Memo Boolean cannot distinguish an unknown value from a known absence.
+
+A valid incomplete draft may return success with `status: "incomplete"` and issue codes. It retains source and manual inputs while the engine withholds a complete plan. A blocked mutation rolls back and returns HTTP 409 `DUTY_CALCULATION_CONFLICT` or HTTP 400 `DUTY_CALCULATION_INVALID`. The error retains `code` and `message` and adds an `issues` array with `stage`, `entryId` and `detail.code`, plus relevant civil dates or row IDs. Existing request, association and sequence errors keep their codes. GET never activates legacy records.

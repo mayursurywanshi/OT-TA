@@ -48,6 +48,16 @@ export interface RestInformation {
   periodicNote: string | null;
 }
 
+export type InRouteClassification =
+  "full-transit-day" | "partial-day" | "unknown";
+export type LateMemoState = "required" | "not-required" | "unknown";
+
+export interface CalculationIssue {
+  stage: string;
+  entryId: number | null;
+  detail: { code: string; [key: string]: unknown };
+}
+
 export interface DutyEntry extends AuditTimestamps {
   id: number;
   registerId: number;
@@ -55,6 +65,7 @@ export interface DutyEntry extends AuditTimestamps {
   type: DutyType;
   description: string | null;
   dutyDate: CivilDate;
+  inRouteClassification?: InRouteClassification;
   journeyDate: CivilDate | null;
   train: TrainDetails;
   timings: JourneyTimings;
@@ -70,6 +81,7 @@ export interface CalendarDutyRow extends AuditTimestamps {
   runningMinutes: number | null;
   calculatedDutyMinutes: number | null;
   lateMemo: boolean;
+  lateMemoState?: LateMemoState;
   overrides: DurationOverrides;
   rest: RestInformation;
 }

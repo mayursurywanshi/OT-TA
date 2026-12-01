@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import type { WebContents } from "electron";
+import type { z } from "zod";
+import type { dutyResponse } from "../../../../shared/validations/ot/duty-entry.js";
 
 // Only the main-process smoke runner calls this with fixed synthetic arguments.
 export async function runBusinessSmoke(
@@ -66,6 +68,7 @@ export async function runBusinessSmoke(
       fromStationCode: "OTTA-A",
       fromStationName: "Synthetic Origin",
       actualDepartureAt: "2026-12-03T23:45",
+      scheduledArrivalAt: "2026-12-04T02:14",
       rows: [
         { dutyDate: "2026-12-03" },
         { dutyDate: "2026-12-04", manualDutyMinutes: 0 },
@@ -76,7 +79,26 @@ export async function runBusinessSmoke(
   await success("ot.dutyEntry.update", duty, {
     actualArrivalAt: "2026-12-04T02:30",
   });
-  const original = await success("ot.dutyEntry.get", duty);
+  const original = await success<z.infer<typeof dutyResponse>>(
+    "ot.dutyEntry.get",
+    duty,
+  );
+  assert.equal(original.calculation?.status, "completed");
+  assert.equal(original.calculation.closingProgressiveMinutes, 75);
+  assert.equal(original.calculation.effectiveSignOffAt, "2026-12-04T03:30");
+  assert.deepEqual(
+    original.rows.map(({ calculatedDutyMinutes }) => calculatedDutyMinutes),
+    [75, 210],
+  );
+  assert.deepEqual(
+    original.rows.map(({ lateMemoState }) => lateMemoState),
+    ["not-required", "required"],
+  );
+  assert.equal(original.rows[1]?.calculation?.effectiveDutyMinutes, 0);
+  assert.equal(
+    original.rows[1]?.calculation?.journeyProjection?.departure.state,
+    "not-applicable",
+  );
   await reject(
     "ot.register.delete",
     "REGISTER_DELETE_CONFIRMATION_REQUIRED",
@@ -98,5 +120,10 @@ export async function runBusinessSmoke(
     await success("ot.register.delete", register, { confirm: true }),
     null,
   );
-  return { operations: 20, reopened: true, snapshotsPreserved: true };
+  return {
+    operations: 20,
+    reopened: true,
+    snapshotsPreserved: true,
+    calculationsVerified: true,
+  };
 }

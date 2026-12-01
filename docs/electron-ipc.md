@@ -75,3 +75,9 @@ Get-Content .runtime/session/otta-smoke.json -Raw
 Expect the same business fields listed above and `arch: "x64"`. Smoke creates only its temporary DB and a result marker. Check that normal launches retain the USB database, close the app, safely eject, reconnect, and repeat on a different drive letter where available. Follow office IT policy for the unsigned executable. The package was inspected statically on macOS. Real Windows and USB acceptance for this revision remain pending.
 
 Postman is for native REST and cannot call Electron IPC. Manual REST retesting is outside this step.
+
+## Duty calculation integration
+
+Existing duty channels use the same service and schema as the REST API. Requests accept optional `inRouteClassification` and explicit row position changes through `rows.update[].order`. Responses retain existing fields and add calculation status, signing defaults and effective times, progressive and duty values, daily projections and authoritative Late Memo state. Rejections keep the existing envelope and can include structured `error.issues`. See the [REST calculation field reference](ot-duty-api.md#calculation-fields-and-conflicts).
+
+The main process owns the database and transaction. The trusted-frame and custom-protocol checks continue to apply. The isolated Electron smoke exercises an overnight split, a zero override, Late Memo, the dash marker and persistence across database reopen through the existing preload API.

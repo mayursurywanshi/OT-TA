@@ -2,13 +2,18 @@ import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { initialMigration } from "./migrations/001-initial.js";
 
+import { dutyCalculationMigration } from "./migrations/002-duty-calculation.js";
+
 export interface Migration {
   version: number;
   name: string;
   sql: string;
 }
 
-const migrations: readonly Migration[] = [initialMigration];
+const migrations: readonly Migration[] = [
+  initialMigration,
+  dutyCalculationMigration,
+];
 
 export class DatabaseError extends Error {}
 
@@ -24,8 +29,12 @@ export function safeDatabaseError(error: unknown, message: string) {
   return new DatabaseError(message);
 }
 
-export function transaction<T>(database: DatabaseSync, work: () => T): T {
-  database.exec("BEGIN IMMEDIATE");
+export function transaction<T>(
+  database: DatabaseSync,
+  work: () => T,
+  mode: "write" | "read" = "write",
+): T {
+  database.exec(mode === "read" ? "BEGIN" : "BEGIN IMMEDIATE");
   try {
     const result = work();
     database.exec("COMMIT");

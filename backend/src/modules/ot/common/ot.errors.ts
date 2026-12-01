@@ -1,3 +1,5 @@
+import type { CalculationIssue } from "../../../../../shared/types/ot/duty-entry.js";
+
 const failures = {
   INVALID_REGISTER_PERIOD: [400, "The register start date is invalid."],
   REGISTER_NOT_FOUND: [404, "OT register not found."],
@@ -31,6 +33,11 @@ const failures = {
     409,
     "A duty can have only one row on a calendar date.",
   ],
+  DUTY_CALCULATION_CONFLICT: [
+    409,
+    "Resolve the duty calculation conflicts before saving.",
+  ],
+  DUTY_CALCULATION_INVALID: [400, "The duty calculation inputs are invalid."],
   DUTY_CONSTRAINT: [
     409,
     "The operation conflicts with existing database constraints.",
@@ -41,7 +48,10 @@ const failures = {
 export class RegisterError extends Error {
   readonly statusCode: number;
 
-  constructor(readonly code: keyof typeof failures) {
+  constructor(
+    readonly code: keyof typeof failures,
+    readonly issues?: CalculationIssue[],
+  ) {
     const [status, message] = failures[code];
     super(message);
     this.statusCode = status;

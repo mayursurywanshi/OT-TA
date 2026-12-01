@@ -43,7 +43,16 @@ export function requestHandler<Args extends unknown[], Out>(
       return { ok: true, data: output.parse(run(...request.data)) };
     } catch (error) {
       if (error instanceof RegisterError || error instanceof LookupError) {
-        return failure(error.code, error.message);
+        return {
+          ok: false,
+          error: {
+            code: error.code,
+            message: error.message,
+            ...(error instanceof RegisterError && error.issues
+              ? { issues: error.issues }
+              : {}),
+          },
+        };
       }
       return failure("INTERNAL_ERROR", "An unexpected error occurred.");
     }

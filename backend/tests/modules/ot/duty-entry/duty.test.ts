@@ -111,7 +111,7 @@ describe("duty API", () => {
     if (input.dutyType === "TR" || input.dutyType === "LAP")
       expect(result.rows[0].calculatedDutyMinutes).toBe(0);
     if (input.dutyType === "MAINTENANCE")
-      expect(result.timings.calculatedSignOffAt).toBeNull();
+      expect(result.timings.calculatedSignOffAt).toBe("2026-12-04T07:00");
     if (input.dutyType === "IN_ROUTE")
       expect(result.train.number).toBe("00042");
     if (input.dutyType === "OTHER")
@@ -142,21 +142,30 @@ describe("duty API", () => {
     expect((await app.inject(member + result.id)).json()).toEqual(result);
   });
 
-  it("allows period boundaries and preserves journeys crossing outside the register", async () => {
+  it("allows period boundaries and rejects new journeys crossing outside the register", async () => {
     const first = await create({
       dutyType: "IN_ROUTE",
       dutyDate: "2026-12-01",
       journeyDate: "2026-11-30",
     });
     expect(first.journeyDate).toBe("2026-11-30");
-    const last = await create({
+    const last = await post({
       dutyType: "TRAIN_DUTY",
       dutyDate: "2026-12-14",
       actualDepartureAt: "2026-12-14T22:00",
       actualArrivalAt: "2026-12-16T08:00",
     });
-    expect(last.timings.actualArrivalAt).toBe("2026-12-16T08:00");
-    expect(last.rows).toEqual([]);
+    expect(last.statusCode).toBe(409);
+    expect(last.json().error.issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ detail: { code: "OUT_OF_PERIOD_DUTY" } }),
+      ]),
+    );
+    expect(
+      (await app.inject(collection()))
+        .json()
+        .items.map((entry: { id: number }) => entry.id),
+    ).toEqual([first.id]);
   });
 
   it("preserves an overnight journey across the year boundary", async () => {
@@ -271,7 +280,6 @@ describe("duty API", () => {
     const result = await patch(original.id, {
       trainName: "Synthetic ' OR 1=1 --",
       manualSignOnAt: "2026-12-03T22:30",
-      manualSignOffAt: "2026-12-05T01:00",
       rows: {
         update: [
           {
@@ -297,7 +305,10 @@ describe("duty API", () => {
       overrides: { progressiveMinutes: 0 },
       rest: { nightInBed: false },
     });
-    expect(updated.rows[1]).toEqual(original.rows[1]);
+    expect(updated.rows[1]).toMatchObject({
+      id: original.rows[1].id,
+      overrides: original.rows[1].overrides,
+    });
     expect(updated.rows[2].rest.homeStationMinutes).toBe(0);
     expect(updated.rows[2].id).not.toBe(original.rows[2].id);
     expect(updated.timings).toEqual(original.timings);
@@ -306,10 +317,12 @@ describe("duty API", () => {
       await patch(original.id, { manualSignOnAt: null, manualSignOffAt: null })
     ).json();
     expect(cleared.overrides).toEqual({ signOnAt: null, signOffAt: null });
-    expect(cleared.rows).toEqual(updated.rows);
+    expect(cleared.rows.map((row: { id: number }) => row.id)).toEqual(
+      updated.rows.map((row: { id: number }) => row.id),
+    );
   });
 
-  it("invalidates stored calculations on source edits and keeps manual overrides", async () => {
+  it("replaces stale calculations on source edits and keeps manual overrides", async () => {
     const entry = await create();
     db.prepare(
       "UPDATE ot_duty_entries SET recorded_arrival_at='2026-12-05T00:00', arrival_delay_minutes=-1 WHERE id=?",
@@ -325,11 +338,11 @@ describe("duty API", () => {
     const updated = (
       await patch(entry.id, { actualArrivalAt: "2026-12-05T00:30" })
     ).json();
-    expect(updated.timings.recordedArrivalAt).toBeNull();
-    expect(updated.timings.arrivalDelayMinutes).toBeNull();
+    expect(updated.timings.recordedArrivalAt).toBe("2026-12-05T00:30");
+    expect(updated.timings.arrivalDelayMinutes).toBe(30);
     expect(updated.rows[0]).toMatchObject({
       runningMinutes: null,
-      calculatedDutyMinutes: null,
+      calculatedDutyMinutes: 85,
       lateMemo: false,
     });
     expect(updated.rows[1].overrides.dutyMinutes).toBe(1500);
@@ -338,6 +351,7 @@ describe("duty API", () => {
   it("validates the complete type change and refuses foreign or repeated row IDs", async () => {
     const entry = await create();
     const other = await create();
+    const before = (await app.inject(member + entry.id)).json();
     for (const [body, code] of [
       [{}, "REQUEST_ERROR"],
       [{ registerId: 5 }, "REQUEST_ERROR"],
@@ -355,7 +369,7 @@ describe("duty API", () => {
       ],
     ] as const)
       expect((await patch(entry.id, body)).json().error.code).toBe(code);
-    expect((await app.inject(member + entry.id)).json()).toEqual(entry);
+    expect((await app.inject(member + entry.id)).json()).toEqual(before);
   });
 
   it("moves a row without changing its ID", async () => {

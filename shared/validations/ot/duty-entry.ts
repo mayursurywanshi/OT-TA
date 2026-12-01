@@ -25,8 +25,20 @@ const timing = civilTime.nullable().optional();
 const duration = z.number().int().nonnegative().nullable().optional();
 const id = z.number().int().positive();
 
+export const inRouteClassification = z.enum([
+  "full-transit-day",
+  "partial-day",
+  "unknown",
+]);
+export const calculationIssue = z.object({
+  stage: z.string(),
+  entryId: id.nullable(),
+  detail: z.looseObject({ code: z.string() }),
+});
+
 export const dutyHeader = z.strictObject({
   dutyType: dutyTypes,
+  inRouteClassification: inRouteClassification.optional(),
   dutyDate,
   description: text(240),
   journeyDate: dutyDate.nullable().optional(),
@@ -57,7 +69,7 @@ export const dutyRow = z.strictObject({
 });
 const rowPatch = dutyRow
   .partial()
-  .extend({ id })
+  .extend({ id, order: z.number().int().nonnegative().optional() })
   .refine((value) => Object.keys(value).length > 1);
 export const createDutyBody = dutyHeader.extend({
   rows: z.array(dutyRow).optional(),
@@ -86,6 +98,34 @@ export const emptyDutyQuery = z.strictObject({});
 const nullableText = z.string().nullable();
 const nullableInteger = z.number().int().nullable();
 const audit = { createdAt: z.string(), updatedAt: z.string() };
+const projected = <T extends z.ZodType>(value: T) =>
+  z.discriminatedUnion("state", [
+    z.object({ state: z.literal("value"), value }),
+    z.object({
+      state: z.enum(["unknown", "not-applicable", "unresolved"]),
+      value: z.null(),
+    }),
+  ]);
+const station = z.object({ code: nullableText, name: nullableText });
+const rowCalculation = z.object({
+  dutyState: z.enum(["allocated", "unknown", "not-applicable"]),
+  effectiveDutyMinutes: nullableInteger,
+  calculatedProgressiveMinutes: nullableInteger,
+  effectiveProgressiveMinutes: nullableInteger,
+  column8Marker: z.literal("Late Memo").nullable(),
+  journeyProjection: z
+    .object({
+      representation: z.enum(["train-duty", "in-route"]),
+      trainNumber: projected(z.string()),
+      fromStation: projected(station),
+      toStation: projected(station),
+      departure: projected(civilTime),
+      arrival: projected(civilTime),
+      signOn: projected(civilTime),
+      signOff: projected(civilTime),
+    })
+    .nullable(),
+});
 const rowResponse = z.object({
   ...audit,
   id,
@@ -96,6 +136,9 @@ const rowResponse = z.object({
   runningMinutes: nullableInteger,
   calculatedDutyMinutes: nullableInteger,
   lateMemo: z.boolean(),
+  generated: z.boolean().optional(),
+  lateMemoState: z.enum(["required", "not-required", "unknown"]).optional(),
+  calculation: rowCalculation.optional(),
   overrides: z.object({
     dutyMinutes: nullableInteger,
     progressiveMinutes: nullableInteger,
@@ -108,13 +151,24 @@ const rowResponse = z.object({
     periodicNote: nullableText,
   }),
 });
-const station = z.object({ code: nullableText, name: nullableText });
 export const dutyResponse = z.object({
   ...audit,
   id,
   registerId: id,
   order: z.number().int(),
   type: dutyTypes,
+  inRouteClassification: inRouteClassification.optional(),
+  calculation: z
+    .object({
+      status: z.enum(["legacy", "incomplete", "completed", "conflict"]),
+      issues: z.array(calculationIssue),
+      calculatedSignOnAt: nullableText,
+      calculatedSignOffAt: nullableText,
+      effectiveSignOnAt: nullableText,
+      effectiveSignOffAt: nullableText,
+      closingProgressiveMinutes: nullableInteger,
+    })
+    .optional(),
   dutyDate: z.string(),
   journeyDate: nullableText,
   description: nullableText,

@@ -133,3 +133,7 @@ Register routes, service, and repository live in `backend/src/modules/ot/registe
 Routes validate with shared Zod schemas and map HTTP responses. The transport-independent service manages period and deletion rules. The repository maps rows and uses bound SQLite parameters and the existing transaction helper. The server initializes and migrates one isolated development connection before listening and closes it during Fastify shutdown. A connection injected without ownership remains the caller's responsibility. Standalone tests inject memory or disposable databases. The existing schema and migrations are unchanged.
 
 Existing `GET /api/health` and generic unknown-route responses are unchanged. The owner performs manual Postman testing with synthetic data. See the separate [duty API](ot-duty-api.md) and [Electron IPC](electron-ipc.md) contracts. Departure tolerance and the final OT eligibility formula are still pending.
+
+## Register period and duty calculations
+
+A period change checks existing stored duty dates first. If those dates fit, the same SQLite transaction validates the duty calculation against the proposed period. A projected fragment outside the period blocks the change with structured calculation issues. See the [duty API calculation contract](ot-duty-api.md#calculation-fields-and-conflicts).

@@ -7,6 +7,8 @@ import {
   type UpdateRegister,
 } from "../../../../../shared/validations/ot/register.js";
 import { RegisterError, registerOperation } from "../common/ot.errors.js";
+import { recalculateDuties } from "../duty-entry/duty.calculation.js";
+import { createDutyRepository } from "../duty-entry/duty.repository.js";
 import { createRegisterRepository } from "./register.repository.js";
 
 export function deriveRegisterPeriod(from: string) {
@@ -89,11 +91,17 @@ export function createRegisterService(database: DatabaseSync) {
           const updatedAt = new Date(
             Math.max(Date.now(), Date.parse(current.updatedAt) + 1),
           ).toISOString();
-          return repository.update(
+          const updated = repository.update(
             id,
             { ...period, employee: employeeFields(input, current.employee) },
             updatedAt,
           );
+          if (period.from !== current.period.from && repository.hasDuty(id)) {
+            const duties = createDutyRepository(database);
+            const register = duties.register(id)!;
+            recalculateDuties(duties, register);
+          }
+          return updated;
         }),
       ),
     delete: (id: number, confirmed: boolean) =>

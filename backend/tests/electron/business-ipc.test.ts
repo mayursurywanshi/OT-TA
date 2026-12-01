@@ -245,7 +245,7 @@ describe("isolated desktop database lifecycle", () => {
     const storage = resolve(root);
     const first = openDesktopDatabase(storage, true);
     try {
-      expect(databaseHealth(first)).toEqual({ version: 1, latestVersion: 1 });
+      expect(databaseHealth(first)).toEqual({ version: 2, latestVersion: 2 });
       expect(
         createBusinessHandlers(first)["ot:register:create"]([
           { periodFrom: "2026-12-01" },

@@ -7,12 +7,18 @@ import type {
   UpdateDuty,
 } from "../../../../../shared/validations/ot/duty-entry.js";
 import { transaction } from "../../../database/migrations.js";
+import {
+  dutyReadModel,
+  hasManualValues,
+  recalculateDuties,
+} from "./duty.calculation.js";
 import { createDutyRepository } from "./duty.repository.js";
 import { RegisterError, registerOperation } from "../common/ot.errors.js";
 
 function writableHeader(entry: DutyEntry): DutyHeader {
   return {
     dutyType: entry.type,
+    inRouteClassification: entry.inRouteClassification,
     dutyDate: entry.dutyDate,
     journeyDate: entry.journeyDate,
     description: entry.description,
@@ -49,6 +55,9 @@ const trainFields = [
   "actualArrivalAt",
 ] as const satisfies readonly (keyof DutyHeader)[];
 const calculationInputs = [
+  "inRouteClassification",
+  "fromStationName",
+  "toStationName",
   "dutyType",
   "dutyDate",
   "journeyDate",
@@ -78,6 +87,13 @@ function validate(
   }
   if (new Set(rows.map((row) => row.dutyDate)).size !== rows.length) {
     throw new RegisterError("DUTY_ROW_DATE_CONFLICT");
+  }
+  if (
+    header.dutyType !== "IN_ROUTE" &&
+    header.inRouteClassification &&
+    header.inRouteClassification !== "unknown"
+  ) {
+    throw new RegisterError("DUTY_TYPE_FIELDS");
   }
   if (
     header.dutyType !== "TRAIN_DUTY" &&
@@ -118,7 +134,21 @@ export function createDutyService(database: DatabaseSync) {
     if (!entry) throw new RegisterError("DUTY_ENTRY_NOT_FOUND");
     return entry;
   }
-  const detail = (id: number) => ({ ...requireEntry(id), rows: repo.rows(id) });
+  const list = (register: number, query: DutyList) => {
+    const entries = dutyReadModel(
+      requireRegister(register),
+      repo.list(register),
+    );
+    return entries.filter(
+      (entry) =>
+        (!query.dutyType || entry.type === query.dutyType) &&
+        (!query.date ||
+          entry.dutyDate === query.date ||
+          entry.rows.some((row) => row.dutyDate === query.date)),
+    );
+  };
+  const detail = (id: number) =>
+    list(requireEntry(id).registerId, {}).find((entry) => entry.id === id)!;
   return {
     create: (register: number, { rows = [], ...header }: CreateDuty) =>
       operation(() =>
@@ -127,17 +157,15 @@ export function createDutyService(database: DatabaseSync) {
           const id = repo.insert(register, header);
           for (const row of rows)
             repo.insertRow(register, id, row, isZeroDuty(header.dutyType));
+          recalculateDuties(repo, requireRegister(register));
           return detail(id);
         }),
       ),
     get: (id: number) =>
-      operation(() => transaction(database, () => detail(id))),
+      operation(() => transaction(database, () => detail(id), "read")),
     list: (register: number, query: DutyList) =>
       operation(() =>
-        transaction(database, () => {
-          requireRegister(register);
-          return { items: repo.list(register, query) };
-        }),
+        transaction(database, () => ({ items: list(register, query) }), "read"),
       ),
     update: (id: number, { rows, ...patch }: UpdateDuty) =>
       operation(() =>
@@ -156,6 +184,18 @@ export function createDutyService(database: DatabaseSync) {
             touched.some((rowId) => !byId.has(rowId))
           ) {
             throw new RegisterError("DUTY_ROW_ASSOCIATION");
+          }
+          for (const rowId of removal) {
+            const row = byId.get(rowId)!;
+            if (hasManualValues(row) && row.generated) {
+              throw new RegisterError("DUTY_CALCULATION_CONFLICT", [
+                {
+                  stage: "allocation",
+                  entryId: id,
+                  detail: { code: "GENERATED_ROW_HAS_MANUAL_VALUES", rowId },
+                },
+              ]);
+            }
           }
           const changesById = new Map(changes.map((row) => [row.id, row]));
           const removed = new Set(removal);
@@ -187,8 +227,6 @@ export function createDutyService(database: DatabaseSync) {
                 row.dutyDate !== undefined &&
                 row.dutyDate !== byId.get(row.id)?.dutyDate,
             );
-          // Preserve the distinction between removed rows and newly added rows in this patch.
-          const firstNewId = additions.length ? repo.nextRowId() : 0;
           repo.update(id, patch, timestamp, invalidate);
           for (const rowId of removal) repo.deleteRow(rowId);
           for (const row of changes) {
@@ -197,19 +235,35 @@ export function createDutyService(database: DatabaseSync) {
             repo.updateRow(existingRow, row, timestamp);
           }
           const zero = isZeroDuty(merged.dutyType);
-          for (const [index, row] of additions.entries()) {
-            repo.insertRow(entry.registerId, id, row, zero, firstNewId + index);
+          for (const row of additions) {
+            repo.insertRow(entry.registerId, id, row, zero);
           }
           if (invalidate || rowDatesChanged)
             repo.invalidateRows(id, zero, timestamp);
+          if (
+            invalidate ||
+            rowDatesChanged ||
+            changes.some(
+              (row) =>
+                row.manualDutyMinutes !== undefined ||
+                row.progressiveOverrideMinutes !== undefined ||
+                row.order !== undefined,
+            )
+          )
+            recalculateDuties(
+              repo,
+              requireRegister(entry.registerId),
+              removal.map((id) => byId.get(id)!),
+            );
           return detail(id);
         }),
       ),
     delete: (id: number) =>
       operation(() =>
         transaction(database, () => {
-          requireEntry(id);
+          const entry = requireEntry(id);
           repo.delete(id);
+          recalculateDuties(repo, requireRegister(entry.registerId));
         }),
       ),
   };
