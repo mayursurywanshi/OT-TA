@@ -6,7 +6,7 @@ OT-TA is an offline-first desktop application for digitizing railway employee du
 
 - Staff enter employee details manually. Each OT register covers 14 days.
 - The application calculates duty hours and progressive duty hours automatically. Maintenance duty is fixed at eight hours. Staff select TR and LAP manually.
-- Train information can optionally be fetched online. Every train information field also supports manual entry so the core workflow works offline.
+- Staff enter train identifiers, stations and timings manually. The local train catalogue can supply identifiers and station details offline. Automatic online train timing retrieval is outside the approved scope.
 - Printed registers use A4 landscape paper and English headings. The application automatically saves each printed document to the pen drive. The first row on each subsequent page carries forward progressive duty hours.
 - The actual OT calculation rules will be supplied later. OT payment calculation, login, and backup and restore are outside the current scope.
 
@@ -39,7 +39,7 @@ See the [feature-based architecture and complete source tree](docs/architecture.
 
 ## Offline operation and Windows deployment
 
-Electron will bundle the desktop runtime. The React UI, local backend, SQLite storage, and print workflow must be usable offline. The train lookup is the only planned online feature. Bundle all assets required by the offline workflow.
+Electron will bundle the desktop runtime. The React UI, local backend, SQLite storage, and print workflow must be usable offline. The local train and station catalogues and manual timing fields remain available offline. Bundle all assets required by the offline workflow.
 
 Keep permanent application data on the pen drive, including the SQLite database and its transaction sidecars, saved print output, and persistent Electron profile data. Resolve the data location from the pen-drive application location and account for drive-letter changes. The Electron Builder portable launcher may extract runtime files to Windows temporary storage. Verify the packaging format against workstation policy and confirm that permanent application data stays on the pen drive.
 
@@ -184,7 +184,7 @@ If the daemon is unavailable, check whether Docker Desktop is running and inspec
 | 2   | Scaffold the Electron desktop shell. Verify SQLite inside Electron and try a Windows package early.      |
 | 3   | Build the OT frontend, connect existing REST and IPC adapters, and prepare preview foundations.          |
 | 4   | Plan and implement confirmed OT calculations and duty rules.                                             |
-| 5   | Integrate and verify confirmed rules and resolve optional train-provider requirements.                   |
+| 5   | Integrate and verify confirmed rules, offline operation and manual train timing entry.                   |
 | 6   | Add A4 landscape printing, PDF saving on USB, carry-forward and document history.                        |
 | 7   | Run automated checks and test the offline workflow and portable package on Windows.                      |
 | 8   | Address acceptance findings and prepare the Phase 1 release. Record Phase 2 TA requirements separately.  |
@@ -195,7 +195,6 @@ See the [frontend architecture](docs/frontend/architecture.md) and [Day 3 implem
 
 - Confirm OT calculation rules, including edge cases and how TR and LAP affect totals.
 - Confirm the required register fields, print layout, and output file naming using sanitized references.
-- Confirm the train information provider and any access requirements.
 - Select the SQLite integration after testing it inside the bundled Electron runtime.
 - Confirm the Windows version and CPU architecture, USB execution policy, packaging format, and access to a representative test computer.
 - Define the business requirements for Phase 2 TA.

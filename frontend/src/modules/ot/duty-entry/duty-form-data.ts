@@ -6,6 +6,7 @@ import {
 } from "../../../../../shared/validations/ot/duty-entry.js";
 import type { z } from "zod";
 import type {
+  CreateDuty,
   DutyHeader,
   DutyRowInput,
   dutyResponse,
@@ -13,6 +14,14 @@ import type {
 
 export type Entry = z.output<typeof dutyResponse>;
 export type DutyType = DutyHeader["dutyType"];
+export type InRouteClassification = NonNullable<
+  DutyHeader["inRouteClassification"]
+>;
+export const inRouteLabels = {
+  "full-transit-day": "Full Transit Day",
+  "partial-day": "Partial Day",
+  unknown: "Not Yet Classified",
+} satisfies Record<InRouteClassification, string>;
 export const dutyLabels = {
   TRAIN_DUTY: "Train Duty",
   MAINTENANCE: "Maintenance Duty",
@@ -59,6 +68,7 @@ export type RowDraft = {
 
 export type DutyDraft = {
   dutyType: DutyType;
+  inRouteClassification: InRouteClassification;
   dutyDate: string;
   description: string;
   journeyDate: string;
@@ -104,6 +114,7 @@ export function makeRow(date: string, row?: Entry["rows"][number]): RowDraft {
 export function makeDraft(date: string, entry?: Entry): DutyDraft {
   return {
     dutyType: entry?.type ?? "TRAIN_DUTY",
+    inRouteClassification: entry?.inRouteClassification ?? "unknown",
     dutyDate: entry?.dutyDate ?? date,
     journeyDate: entry?.journeyDate ?? "",
     description: entry?.description ?? "",
@@ -154,7 +165,12 @@ function headerInput(draft: DutyDraft): DutyHeader {
   const train = hasTrain(dutyType);
   const normalized = Object.fromEntries(
     Object.entries(draft).flatMap(([key, value]) => {
-      if (key === "dutyType" || key === "dutyDate" || typeof value !== "string")
+      if (
+        key === "dutyType" ||
+        key === "dutyDate" ||
+        key === "inRouteClassification" ||
+        typeof value !== "string"
+      )
         return [];
       const trainField =
         key in trainFields || key in trainTimes || key === "journeyDate";
@@ -168,7 +184,14 @@ function headerInput(draft: DutyDraft): DutyHeader {
       ];
     }),
   );
-  return { ...normalized, dutyType, dutyDate };
+  return {
+    ...normalized,
+    dutyType,
+    dutyDate,
+    ...(dutyType === "IN_ROUTE" && {
+      inRouteClassification: draft.inRouteClassification,
+    }),
+  };
 }
 
 export function dutyPayload(draft: DutyDraft, entry?: Entry) {
@@ -200,6 +223,14 @@ export function dutyPayload(draft: DutyDraft, entry?: Entry) {
     if (Object.keys(patch).length) update.push({ ...patch, id: row.rowId });
   }
   const patch = changes(headerInput(saved), header);
+  if (
+    entry.type === "IN_ROUTE" &&
+    draft.dutyType !== "IN_ROUTE" &&
+    entry.inRouteClassification &&
+    entry.inRouteClassification !== "unknown"
+  ) {
+    patch.inRouteClassification = "unknown";
+  }
   return {
     kind: "update" as const,
     parsed: updateDutyBody.safeParse({
@@ -218,4 +249,23 @@ export function dutyBelongsToRegister(entry: Entry, registerId: number) {
       (row) => row.registerId === registerId && row.dutyEntryId === entry.id,
     )
   );
+}
+
+export function omitUnsetCreateFields(data: CreateDuty): CreateDuty {
+  const present = <T extends object>(values: T): Partial<T> =>
+    Object.fromEntries(
+      Object.entries(values).filter(([, value]) => value != null),
+    ) as Partial<T>;
+  const { dutyType, dutyDate, rows, ...optional } = data;
+  return {
+    ...present(optional),
+    dutyType,
+    dutyDate,
+    ...(rows && {
+      rows: rows.map(({ dutyDate, ...values }) => ({
+        ...present(values),
+        dutyDate,
+      })),
+    }),
+  };
 }

@@ -101,6 +101,7 @@ export default function App() {
       case "ot.print.preview":
         return (
           <PrintPreviewPage
+            key={selectedId}
             initialId={selectedId}
             connection={connection}
             create={() => navigate("ot.register.new")}

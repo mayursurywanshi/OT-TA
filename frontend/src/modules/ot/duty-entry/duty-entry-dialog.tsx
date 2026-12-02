@@ -22,10 +22,12 @@ import {
   DutyDateSelect,
   fieldGrid,
   LookupField,
+  InRouteClassificationField,
 } from "./duty-fields.js";
 import {
   dutyLabels,
   dutyPayload,
+  omitUnsetCreateFields,
   durations,
   hasTrain,
   makeDraft,
@@ -91,7 +93,7 @@ export function DutyEntryDialog({
   const draft = useWatch({ control, name: "draft" });
   const [issue, setIssue] = useState("");
   const [nextType, setNextType] = useState<DutyType>();
-  const mutation = useRegisterMutation();
+  const mutation = useRegisterMutation(true);
   const focusedRow =
     rowId === undefined
       ? undefined
@@ -123,7 +125,11 @@ export function DutyEntryDialog({
         manualDutyMinutes: row.manualDutyMinutes === "00:00" ? "00:00" : "",
       }));
     }
-    change({ ...cleared, dutyType: type });
+    change({
+      ...cleared,
+      dutyType: type,
+      ...(type !== current.dutyType && { inRouteClassification: "unknown" }),
+    });
   }
 
   function changeRow(index: number, patch: Partial<RowDraft>) {
@@ -167,7 +173,7 @@ export function DutyEntryDialog({
       return;
     }
     if (payload.kind === "create") {
-      const data = payload.parsed.data;
+      const data = omitUnsetCreateFields(payload.parsed.data);
       void mutation.submit(() => dutyApi.create(registerId, data), saved);
     } else if (entry?.registerId === registerId) {
       const data = payload.parsed.data;
@@ -240,6 +246,14 @@ export function DutyEntryDialog({
                 onChange={(e) => change({ description: e.target.value })}
               />
             </Box>
+            {draft.dutyType === "IN_ROUTE" && (
+              <InRouteClassificationField
+                value={draft.inRouteClassification}
+                change={(inRouteClassification) =>
+                  change({ inRouteClassification })
+                }
+              />
+            )}
             {hasTrain(draft.dutyType) && (
               <>
                 <DateField

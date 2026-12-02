@@ -154,8 +154,8 @@ export function PrintPreviewPage({
         </Button>
       </Stack>
       <Typography variant="body2" color="text.secondary">
-        Printing and PDF generation will be available during Day 6. Automatic
-        duty calculations and final page preparation are pending.
+        The preview displays saved duty calculations. Final page preparation,
+        printing and PDF generation remain in Day 6.
       </Typography>
       {!request && (
         <Typography>

@@ -93,17 +93,68 @@ function timing(
   );
 }
 
+function projectedValue<T>(
+  cell:
+    | { state: "value"; value: T }
+    | { state: "not-applicable" | "unknown" | "unresolved"; value: null }
+    | undefined,
+  format: (value: T) => React.ReactNode,
+) {
+  if (cell?.state === "value") return format(cell.value);
+  return cell?.state === "not-applicable" ? "—" : null;
+}
+
 function rowValues(
   entry: Entry,
   row: Entry["rows"][number],
   index: number,
   paper: boolean,
 ) {
-  const special = ["MAINTENANCE", "TR", "LAP", "IN_ROUTE"].includes(entry.type);
   const t = entry.timings;
   const first = index === 0;
   const journey = entry.rows.length > 1;
-  const dutyMinutes = row.overrides.dutyMinutes ?? row.calculatedDutyMinutes;
+  // Legacy data has no authoritative projection.
+  const managed =
+    entry.calculation !== undefined && entry.calculation.status !== "legacy";
+  const dutyMinutes = managed
+    ? row.calculation?.effectiveDutyMinutes
+    : (row.overrides.dutyMinutes ?? row.calculatedDutyMinutes);
+  const progressiveMinutes = managed
+    ? row.calculation?.effectiveProgressiveMinutes
+    : row.overrides.progressiveMinutes;
+  const projection = managed ? row.calculation?.journeyProjection : null;
+  const useProjection =
+    managed && (projection != null || entry.type === "TRAIN_DUTY");
+  const rowType =
+    projection?.representation === "in-route" ? "IN_ROUTE" : entry.type;
+  const special = ["MAINTENANCE", "TR", "LAP", "IN_ROUTE"].includes(rowType);
+  const trainNumber = useProjection
+    ? projectedValue(projection?.trainNumber, (number) => number)
+    : entry.train.number;
+  const projectedTime = (
+    cell: NonNullable<typeof projection>["departure"] | undefined,
+    label: string,
+  ) =>
+    projectedValue(cell, (value) =>
+      timing(value, null, label, "", row.dutyDate, journey, paper),
+    );
+  const specialTime = (value: string | null | undefined) =>
+    first && value?.slice(0, 10) === row.dutyDate
+      ? timing(
+          value ?? null,
+          null,
+          "effective",
+          "",
+          row.dutyDate,
+          journey,
+          paper,
+        )
+      : null;
+  const memo =
+    row.lateMemoState === "required" ? row.calculation?.column8Marker : null;
+  const column8 = [formatDuration(row.runningMinutes), memo]
+    .filter(Boolean)
+    .join(" · ");
   const dutyDetail = [
     row.overrides.dutyMinutes == null
       ? ""
@@ -135,66 +186,96 @@ function rowValues(
             },
           }}
         >
-          {dutyLabels[entry.type]}
+          {dutyLabels[rowType]}
         </Box>
       )}
-      {[entry.train.number, first ? entry.description : null]
+      {[trainNumber, first ? entry.description : null]
         .filter(Boolean)
         .join(" · ")}
     </>,
-    first && stationLabel(entry.train.from),
-    first && stationLabel(entry.train.to),
-    first &&
-      timing(
-        t.recordedDepartureAt,
-        t.actualDepartureAt,
-        "recorded",
-        "entered",
-        row.dutyDate,
-        journey,
-        paper,
-      ),
-    first &&
-      timing(
-        t.recordedArrivalAt,
-        t.actualArrivalAt,
-        "recorded",
-        "entered",
-        row.dutyDate,
-        journey,
-        paper,
-      ),
-    first &&
-      timing(
-        entry.overrides.signOnAt,
-        t.calculatedSignOnAt,
-        "manual",
-        "calculated",
-        row.dutyDate,
-        journey,
-        paper,
-      ),
-    first &&
-      timing(
-        entry.overrides.signOffAt,
-        t.calculatedSignOffAt,
-        "manual",
-        "calculated",
-        row.dutyDate,
-        journey,
-        paper,
-      ),
-    [formatDuration(row.runningMinutes), row.lateMemo ? "Late Memo" : ""]
-      .filter(Boolean)
-      .join(" · "),
+    useProjection
+      ? projectedValue(projection?.fromStation, stationLabel)
+      : first && stationLabel(entry.train.from),
+    useProjection
+      ? projectedValue(projection?.toStation, stationLabel)
+      : first && stationLabel(entry.train.to),
+    useProjection
+      ? projectedTime(projection?.departure, "recorded")
+      : first &&
+        timing(
+          t.recordedDepartureAt,
+          t.actualDepartureAt,
+          "recorded",
+          "entered",
+          row.dutyDate,
+          journey,
+          paper,
+        ),
+    useProjection
+      ? projectedTime(projection?.arrival, "recorded")
+      : first &&
+        timing(
+          t.recordedArrivalAt,
+          t.actualArrivalAt,
+          "recorded",
+          "entered",
+          row.dutyDate,
+          journey,
+          paper,
+        ),
+    useProjection
+      ? projectedTime(projection?.signOn, "effective")
+      : managed
+        ? specialTime(entry.calculation?.effectiveSignOnAt)
+        : first &&
+          timing(
+            entry.overrides.signOnAt,
+            t.calculatedSignOnAt,
+            "manual",
+            "calculated",
+            row.dutyDate,
+            journey,
+            paper,
+          ),
+    useProjection
+      ? projectedTime(projection?.signOff, "effective")
+      : managed
+        ? specialTime(entry.calculation?.effectiveSignOffAt)
+        : first &&
+          timing(
+            entry.overrides.signOffAt,
+            t.calculatedSignOffAt,
+            "manual",
+            "calculated",
+            row.dutyDate,
+            journey,
+            paper,
+          ),
+    row.lateMemoState === "unknown" ||
+    (managed && row.lateMemoState === undefined) ? (
+      <span
+        title="Late Memo status unknown"
+        aria-label={
+          column8
+            ? `${column8}, Late Memo status unknown`
+            : "Late Memo status unknown"
+        }
+      >
+        {column8}
+      </span>
+    ) : (
+      column8
+    ),
     dutyMinutes == null ? null : (
       <span title={paper ? undefined : dutyDetail}>
         {formatDuration(dutyMinutes)}
       </span>
     ),
-    row.overrides.progressiveMinutes == null ? null : (
-      <span title={paper ? undefined : "Manual progressive override"}>
-        {formatDuration(row.overrides.progressiveMinutes)}
+    progressiveMinutes == null ? null : (
+      <span
+        title={paper || managed ? undefined : "Manual progressive override"}
+      >
+        {formatDuration(progressiveMinutes)}
       </span>
     ),
     formatDuration(row.rest.outStationMinutes),
@@ -223,6 +304,12 @@ export function DutyTable({
   const paper = !select;
   const rows = entries.flatMap((entry) =>
     entry.rows.map((row, index) => ({ entry, row, index })),
+  );
+  rows.sort(
+    (a, b) =>
+      a.row.dutyDate.localeCompare(b.row.dutyDate) ||
+      a.row.order - b.row.order ||
+      a.row.id - b.row.id,
   );
   return (
     <>

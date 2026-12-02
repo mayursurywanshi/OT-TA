@@ -18,7 +18,9 @@ import { trainApi } from "../../train/train/train-api.js";
 import { RegisterEditDialog } from "../register/register-edit-dialog.js";
 import { useRegisterMutation } from "../register/register-mutation.js";
 import {
+  changeDailyCreate,
   dailyChangeNotice,
+  needsArrivalDate,
   dailyDefaults,
   dailyDraft,
   dailyTimes,
@@ -27,7 +29,11 @@ import {
 } from "./daily-duty-data.js";
 import type { CachedTrain, DailyDuty, TimeField } from "./daily-duty-data.js";
 import { dutyApi } from "./duty-api.js";
-import { DutyDateSelect, fieldGrid } from "./duty-fields.js";
+import {
+  DutyDateSelect,
+  fieldGrid,
+  InRouteClassificationField,
+} from "./duty-fields.js";
 import { dutyLabels, dutyPayload } from "./duty-form-data.js";
 import type { Entry } from "./duty-form-data.js";
 
@@ -146,14 +152,17 @@ export function DailyDutyFields({
   input,
   dates,
   change,
+  explicitArrivalDate = false,
 }: {
   input: DailyDuty;
   dates: string[];
   change: (patch: Partial<DailyDuty>) => void;
+  explicitArrivalDate?: boolean;
 }) {
   const [showDates, setShowDates] = useState(false);
   const [showInRouteSigning, setShowInRouteSigning] = useState(false);
   const signingVisible =
+    input.inRouteClassification === "partial-day" ||
     showInRouteSigning ||
     Boolean(input.clocks.manualSignOnAt || input.clocks.manualSignOffAt);
   const fields = visibleTimes(input.type, signingVisible);
@@ -176,6 +185,12 @@ export function DailyDutyFields({
         />
         <DailyDutyChoice input={input} change={change} />
       </Box>
+      {input.type === "IN_ROUTE" && (
+        <InRouteClassificationField
+          value={input.inRouteClassification}
+          change={(inRouteClassification) => change({ inRouteClassification })}
+        />
+      )}
       {input.type === "IN_ROUTE" && !signingVisible && (
         <Button
           sx={{ alignSelf: "start" }}
@@ -194,10 +209,19 @@ export function DailyDutyFields({
                   value={input.clocks[key]}
                   onChange={(event) => clockChange(key, event.target.value)}
                 />
-                {(showDates || differentDate) && (
+                {(showDates ||
+                  differentDate ||
+                  (explicitArrivalDate &&
+                    key === "actualArrivalAt" &&
+                    input.clocks.actualArrivalAt.trim())) && (
                   <DateField
                     label={`${dailyTimes[key]} date`}
-                    value={input.dates[key] || input.date}
+                    value={
+                      input.dates[key] ||
+                      (explicitArrivalDate && key === "actualArrivalAt"
+                        ? ""
+                        : input.date)
+                    }
                     onChange={(date) =>
                       change({
                         dates: {
@@ -255,7 +279,7 @@ export function DailyDutyDialog({
     defaultValues: { daily: dailyDefaults(dates[0] ?? "", entry) },
   });
   const input = useWatch({ control, name: "daily" });
-  const mutation = useRegisterMutation();
+  const mutation = useRegisterMutation(true);
   const [issue, setIssue] = useState("");
   const [confirmation, setConfirmation] = useState("");
 
@@ -279,6 +303,10 @@ export function DailyDutyDialog({
       )
     ) {
       setIssue("Select the special duty from the list.");
+      return;
+    }
+    if (needsArrivalDate(daily)) {
+      setIssue("Choose the arrival date for the entered arrival time.");
       return;
     }
     const payload = dutyPayload(dailyDraft(daily, entry), entry);
@@ -322,10 +350,20 @@ export function DailyDutyDialog({
       <DailyDutyFields
         input={input}
         dates={dates}
+        explicitArrivalDate
         change={(patch) =>
           setValue(
             "daily",
-            { ...getValues("daily"), ...patch },
+            entry
+              ? {
+                  ...getValues("daily"),
+                  ...patch,
+                  ...(patch.type &&
+                    patch.type !== getValues("daily").type && {
+                      inRouteClassification: "unknown",
+                    }),
+                }
+              : changeDailyCreate(getValues("daily"), patch),
             { shouldDirty: true },
           )
         }

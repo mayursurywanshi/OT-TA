@@ -13,6 +13,36 @@ import {
   DateField,
 } from "../../../components/common/civil-fields.js";
 
+import { inRouteClassification } from "../../../../../shared/validations/ot/duty-entry.js";
+import { inRouteLabels, type InRouteClassification } from "./duty-form-data.js";
+
+export function InRouteClassificationField({
+  value,
+  change,
+}: {
+  value: InRouteClassification;
+  change: (value: InRouteClassification) => void;
+}) {
+  return (
+    <TextField
+      select
+      label="In Route classification"
+      value={value}
+      helperText="Choose Full Transit Day for a complete transit day, or Partial Day with signing times."
+      onChange={(event) => {
+        const next = inRouteClassification.safeParse(event.target.value);
+        if (next.success) change(next.data);
+      }}
+    >
+      {inRouteClassification.options.map((option) => (
+        <MenuItem key={option} value={option}>
+          {inRouteLabels[option]}
+        </MenuItem>
+      ))}
+    </TextField>
+  );
+}
+
 export const fieldGrid = {
   display: "grid",
   gap: 2,

@@ -94,3 +94,11 @@ The Day 5 renderer still needs to present row projections, effective and progres
 ## Step 4.13 security and code quality
 
 The final review repeated 491/491 native and Docker cases, 15/15 database regressions and 20 real Electron IPC operations. The tested Windows package retained its approved executable checksum. Owner database fingerprints remained unchanged during this review. The production npm audit was clear. Six moderate development tooling entries and the existing renderer bundle warning remain deferred. The [security review](../security/day-4-security-review.md) records the findings and verification. The owner approved Step 4.13 with 491/491 native and Docker tests each, 15/15 database regressions, 20/20 real Electron IPC operations, 15/15 executable manual cases, zero critical or high findings and zero production npm vulnerabilities. Step 4.14.1 prepares the inventory. Staging requires separate approval.
+
+## Final Day 4 owner acceptance
+
+The owner approved Day 4 closure after Step 4.14.5 verified private GitHub synchronization at 544e10fae629078f8611c88e9a040df992731b9e. Native and Docker each passed 491/491. Manual acceptance recorded 15 passed, zero failed and three Day 5 blocks. D4-03, D4-06 and D4-16 carry forward to the [Day 5 integration plan](../integration/day-5-development-plan.md). Exact print-format acceptance remains pending.
+
+## Day 5 follow-up acceptance
+
+The owner approved final manual acceptance of D4-03, D4-06 and D4-16 in Step 5.16. The original Day 4 results above record the status at the time of testing. See the [Day 5 checklist](../integration/day-5-manual-testing-checklist.md) for local evidence and owner-confirmed Windows results.

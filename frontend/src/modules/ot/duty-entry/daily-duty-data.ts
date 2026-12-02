@@ -1,6 +1,9 @@
-import type { CreateDuty } from "../../../../../shared/validations/ot/duty-entry.js";
 import { hasTrain, makeDraft, makeRow, zeroDuty } from "./duty-form-data.js";
-import type { DutyType, Entry } from "./duty-form-data.js";
+import type {
+  DutyType,
+  Entry,
+  InRouteClassification,
+} from "./duty-form-data.js";
 
 export const dailyTimes = {
   actualDepartureAt: "Departure Time",
@@ -20,6 +23,7 @@ export type CachedTrain = {
 export type DailyDuty = {
   date: string;
   type: DutyType;
+  inRouteClassification: InRouteClassification;
   number: string;
   cached?: CachedTrain;
   clocks: Record<TimeField, string>;
@@ -50,6 +54,7 @@ export function dailyDefaults(date: string, entry?: Entry): DailyDuty {
   return {
     date: saved.dutyDate,
     type: saved.dutyType,
+    inRouteClassification: saved.inRouteClassification,
     number: saved.trainNumber,
     clocks: {
       actualDepartureAt: departure ?? "",
@@ -70,6 +75,7 @@ export function dailyDraft(input: DailyDuty, entry?: Entry) {
   const draft = makeDraft(input.date, entry);
   draft.dutyDate = input.date;
   draft.dutyType = input.type;
+  draft.inRouteClassification = input.inRouteClassification;
   if (!entry) {
     draft.rows = [makeRow(input.date)];
     if (input.type === "TRAIN_DUTY") draft.journeyDate = input.date;
@@ -122,13 +128,36 @@ export function dailyChangeNotice(input: DailyDuty, entry?: Entry) {
   return "";
 }
 
-export function omitUnsetCreateFields(data: CreateDuty): CreateDuty {
-  const { dutyType, dutyDate, ...optional } = data;
+export { omitUnsetCreateFields } from "./duty-form-data.js";
+
+export function changeDailyCreate(
+  input: DailyDuty,
+  patch: Partial<DailyDuty>,
+): DailyDuty {
+  const next = { ...input, ...patch };
+  if (next.type === input.type) return next;
+  const applicable = visibleTimes(next.type, false);
+  const clocks = { ...next.clocks };
+  const dates = { ...next.dates };
+  for (const key of Object.keys(dailyTimes) as TimeField[]) {
+    if (!applicable.includes(key)) {
+      clocks[key] = "";
+      delete dates[key];
+    }
+  }
   return {
-    ...Object.fromEntries(
-      Object.entries(optional).filter(([, value]) => value != null),
-    ),
-    dutyType,
-    dutyDate,
+    ...next,
+    inRouteClassification: "unknown",
+    clocks,
+    dates,
+    ...(next.type !== "TRAIN_DUTY" && { number: "", cached: undefined }),
   };
+}
+
+export function needsArrivalDate(input: DailyDuty): boolean {
+  return (
+    input.type === "TRAIN_DUTY" &&
+    input.clocks.actualArrivalAt.trim() !== "" &&
+    !input.dates.actualArrivalAt
+  );
 }

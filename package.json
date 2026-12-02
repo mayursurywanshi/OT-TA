@@ -34,8 +34,8 @@
     "start:desktop": "electron .",
     "dev:desktop": "npm run build:desktop && npm run start:desktop --",
     "package:win": "npm run package:win:dir && npm run package:win:portable",
-    "package:win:dir": "npm run build:desktop && electron-builder --config electron-builder.yml --win dir --x64 --publish never",
-    "package:win:portable": "npm run build:desktop && electron-builder --config electron-builder.yml --win portable --x64 --publish never --config.directories.output=packaging-output/portable",
+    "package:win:dir": "npm run build:desktop && node scripts/packaging/build-windows.mjs dir",
+    "package:win:portable": "npm run build:desktop && node scripts/packaging/build-windows.mjs portable --config.directories.output=packaging-output/portable",
     "db:init": "tsx backend/src/database/cli.ts init",
     "db:migrate": "tsx backend/src/database/cli.ts migrate",
     "db:status": "tsx backend/src/database/cli.ts status",
@@ -71,5 +71,17 @@
     "vitest": "5.1.2"
   },
   "type": "module",
-  "main": "dist/desktop/backend/src/electron/main.js"
+  "main": "dist/desktop/backend/src/electron/main.js",
+  "overrides": {
+    "app-builder-lib@26.18.0": {
+      "tar": "8.0.2",
+      "minimatch@^10.2.5": "11.0.9"
+    },
+    "node-gyp@12.4.0": {
+      "tar": "8.0.2"
+    },
+    "@electron/universal@2.0.3": {
+      "minimatch@^9.0.3": "11.0.9"
+    }
+  }
 }

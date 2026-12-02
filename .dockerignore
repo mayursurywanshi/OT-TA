@@ -98,6 +98,7 @@
 !backend/src/modules/ot/duty-entry/duty.repository.ts
 !backend/tests/modules/ot/duty-entry/duty.test.ts
 !backend/tests/modules/ot/duty-entry/calculation-integration.test.ts
+!backend/tests/modules/ot/duty-entry/nine-row-fixture.ts
 !shared/validations/ot/duty-entry.ts
 !backend/src/modules/ot/common/ot.errors.ts
 !backend/src/modules/ot/register/register.repository.ts

@@ -38,6 +38,7 @@ export function RegisterEditDialog({
   const [discard, setDiscard] = useState(false);
   function cancel() {
     if (mutation.busy) return;
+    if (mutation.blocked) return reconcile();
     if (dirty) setDiscard(true);
     else close();
   }
@@ -61,6 +62,17 @@ export function RegisterEditDialog({
                 {children}
               </fieldset>
               {mutation.message && <ErrorState message={mutation.message} />}
+              {mutation.issues.length > 0 && (
+                <Box
+                  component="ul"
+                  aria-label="Calculation issues"
+                  sx={{ my: 0, pl: 3 }}
+                >
+                  {mutation.issues.map((issue) => (
+                    <li key={issue}>{issue}</li>
+                  ))}
+                </Box>
+              )}
               {mutation.blocked && (
                 <Button onClick={reconcile}>
                   Refresh saved register and close editor

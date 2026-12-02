@@ -24,12 +24,16 @@ import { DutyTable, validDutySelection } from "../duty-entry/duty-table.js";
 import type { DutySelection } from "../duty-entry/duty-table.js";
 import { RegisterEditDialog } from "./register-edit-dialog.js";
 import { EditRegisterDetails, RegisterDetails } from "./register-details.js";
-import { useRegisterMutation } from "./register-mutation.js";
+import {
+  createRegisterReadGate,
+  useRegisterMutation,
+} from "./register-mutation.js";
 import { registerApi } from "./register-api.js";
 
 type Editor =
   | { kind: "header" | "add" | "advanced-add" }
-  | { kind: "edit" | "advanced" | "delete"; entry: Entry; rowId?: number };
+  | { kind: "edit" | "advanced" | "delete"; entry: Entry; rowId?: number }
+  | { kind: "reorder"; entryId: number; rowId: number; order: number };
 
 function DeleteDutyDialog({
   entry,
@@ -43,7 +47,7 @@ function DeleteDutyDialog({
   reconcile: () => void;
 }) {
   const [confirmed, setConfirmed] = useState(false);
-  const mutation = useRegisterMutation();
+  const mutation = useRegisterMutation(true);
   function submit() {
     setConfirmed(true);
     void mutation.submit(() => dutyApi.delete(entry.id), deleted);
@@ -80,7 +84,50 @@ function DeleteDutyDialog({
   );
 }
 
-export function DutyRegisterPage({
+function ReorderDutyDialog({
+  target,
+  close,
+  saved,
+  reconcile,
+}: {
+  target: Extract<Editor, { kind: "reorder" }>;
+  close: () => void;
+  saved: () => void;
+  reconcile: () => void;
+}) {
+  const mutation = useRegisterMutation(true);
+  return (
+    <RegisterEditDialog
+      title="Move Selected Row"
+      dirty={false}
+      allowUnchanged
+      close={close}
+      reconcile={reconcile}
+      mutation={mutation}
+      saveLabel="Move row"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void mutation.submit(
+          () =>
+            dutyApi.update(target.entryId, {
+              rows: { update: [{ id: target.rowId, order: target.order }] },
+            }),
+          saved,
+        );
+      }}
+    >
+      <Typography>
+        Move row {target.rowId} to the selected position on the same date?
+      </Typography>
+    </RegisterEditDialog>
+  );
+}
+
+export function DutyRegisterPage(props: Parameters<typeof RegisterSession>[0]) {
+  return <RegisterSession key={props.id} {...props} />;
+}
+
+function RegisterSession({
   id,
   connection,
   create,
@@ -100,6 +147,10 @@ export function DutyRegisterPage({
   const [entries, setEntries] = useState<Entry[]>();
   const [loading, setLoading] = useState(validId !== null);
   const [error, setError] = useState("");
+  const [refreshReason, setRefreshReason] = useState<
+    "read" | "saved" | "uncertain"
+  >("read");
+  const [readFailed, setReadFailed] = useState(false);
   const [notice, setNotice] = useState(
     justCreated ? "Changes saved. Register created." : "",
   );
@@ -109,6 +160,7 @@ export function DutyRegisterPage({
   const [opening, setOpening] = useState(false);
   const lookupLock = useRef(false);
   const mounted = useRef(false);
+  const [readGate] = useState(createRegisterReadGate);
 
   useEffect(() => {
     mounted.current = true;
@@ -119,10 +171,10 @@ export function DutyRegisterPage({
 
   useEffect(() => {
     if (validId === null) return;
-    let current = true;
+    const current = readGate.start();
     void Promise.all([registerApi.get(validId), dutyApi.list(validId)]).then(
       ([record, duties]) => {
-        if (!current) return;
+        if (!current()) return;
         if (
           !record.ok ||
           record.data.id !== validId ||
@@ -131,9 +183,7 @@ export function DutyRegisterPage({
             (entry) => !dutyBelongsToRegister(entry, validId),
           )
         ) {
-          setSelection(undefined);
-          setRegister(undefined);
-          setEntries(undefined);
+          setReadFailed(true);
           const code = !record.ok
             ? record.error.code
             : !duties.ok
@@ -142,9 +192,15 @@ export function DutyRegisterPage({
           setError(
             code === "REGISTER_NOT_FOUND"
               ? "The selected register no longer exists."
-              : "The selected register or its entries could not be loaded.",
+              : refreshReason === "saved"
+                ? "The change was saved, but the register could not be refreshed. Retry retrieval only."
+                : refreshReason === "uncertain"
+                  ? "The previous write is still unconfirmed. Retry retrieving the saved register."
+                  : "The selected register or its entries could not be loaded.",
           );
         } else {
+          setReadFailed(false);
+          setError("");
           setRegister(record.data);
           setEntries(duties.data.items);
           setSelection((previous) =>
@@ -154,38 +210,76 @@ export function DutyRegisterPage({
         setLoading(false);
       },
     );
-    return () => {
-      current = false;
-    };
-  }, [validId, version]);
+    return () => readGate.invalidate();
+  }, [validId, version, readGate, refreshReason]);
 
   function refresh() {
+    if (!mounted.current) return;
+    readGate.invalidate();
     setError("");
     setLoading(true);
     setVersion((previous) => previous + 1);
   }
 
   function finished(message: string) {
+    if (!mounted.current) return;
+    setRefreshReason("saved");
     setEditor(undefined);
     setNotice(message);
     refresh();
   }
 
   function reconcile() {
-    finished(
+    if (!mounted.current) return;
+    setRefreshReason("uncertain");
+    setEditor(undefined);
+    setNotice(
       "Check the refreshed records against your intended change before submitting another mutation. The previous result remains unconfirmed.",
     );
+    refresh();
   }
 
   const currentSelection = validDutySelection(entries ?? [], selection);
   const selected = entries?.find(
     (entry) => entry.id === currentSelection?.entryId,
   );
+  const selectedRow = selected?.rows.find(
+    (row) => row.id === currentSelection?.rowId,
+  );
+  const sameDayRows = selectedRow
+    ? (entries ?? [])
+        .flatMap((entry) => entry.rows)
+        .filter((row) => row.dutyDate === selectedRow.dutyDate)
+        .sort((a, b) => a.order - b.order || a.id - b.id)
+    : [];
+  const position = sameDayRows.findIndex((row) => row.id === selectedRow?.id);
+  function openMove(offset: number) {
+    const target = sameDayRows[position + offset];
+    if (
+      !selected ||
+      !selectedRow ||
+      !target ||
+      editor ||
+      opening ||
+      loading ||
+      readFailed
+    )
+      return;
+    setNotice("");
+    setEditor({
+      kind: "reorder",
+      entryId: selected.id,
+      rowId: selectedRow.id,
+      order: target.order,
+    });
+  }
+
   async function openSelected(
     kind: "edit" | "advanced" | "delete",
     rowOnly = false,
   ) {
-    if (!selected || lookupLock.current) return;
+    if (!selected || lookupLock.current || editor || loading || readFailed)
+      return;
     lookupLock.current = true;
     setOpening(true);
     setError("");
@@ -238,7 +332,15 @@ export function DutyRegisterPage({
           </Stack>
         </>
       )}
-      {loading && <LoadingState message="Loading the selected register…" />}
+      {loading && (
+        <LoadingState
+          message={
+            version
+              ? "Refreshing saved register…"
+              : "Loading the selected register…"
+          }
+        />
+      )}
       {error && (
         <ErrorState
           message={error}
@@ -246,13 +348,14 @@ export function DutyRegisterPage({
         />
       )}
       {!loading &&
+        !readFailed &&
         notice &&
         (notice.startsWith("Check") ? (
           <Typography role="status">{notice}</Typography>
         ) : (
           <SuccessNotice message={notice} />
         ))}
-      {!loading && register && entries && (
+      {!loading && !readFailed && register && entries && (
         <>
           <RegisterDetails record={register} />
           <Stack
@@ -317,7 +420,28 @@ export function DutyRegisterPage({
             >
               Delete Selected Entry
             </Button>
-            <Button disabled={opening} onClick={refresh}>
+            <Button
+              disabled={opening || position <= 0}
+              onClick={() => openMove(-1)}
+            >
+              Move Selected Row Earlier
+            </Button>
+            <Button
+              disabled={
+                opening || position < 0 || position >= sameDayRows.length - 1
+              }
+              onClick={() => openMove(1)}
+            >
+              Move Selected Row Later
+            </Button>
+            <Button
+              disabled={opening}
+              onClick={() => {
+                setRefreshReason("read");
+                setNotice("");
+                refresh();
+              }}
+            >
               Refresh register
             </Button>
             <Button disabled={opening} onClick={preview}>
@@ -350,10 +474,7 @@ export function DutyRegisterPage({
         <EditRegisterDetails
           record={register}
           close={() => setEditor(undefined)}
-          saved={(record) => {
-            setRegister(record);
-            finished("Register details saved.");
-          }}
+          saved={() => finished("Register details saved.")}
           reconcile={reconcile}
         />
       )}
@@ -379,6 +500,14 @@ export function DutyRegisterPage({
             reconcile={reconcile}
           />
         )}
+      {editor?.kind === "reorder" && (
+        <ReorderDutyDialog
+          target={editor}
+          close={() => setEditor(undefined)}
+          saved={() => finished("Duty row moved.")}
+          reconcile={reconcile}
+        />
+      )}
       {editor?.kind === "delete" && (
         <DeleteDutyDialog
           entry={editor.entry}

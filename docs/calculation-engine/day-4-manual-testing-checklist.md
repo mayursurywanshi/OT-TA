@@ -184,3 +184,7 @@ await edit(first, {
   rows: { update: [{ id: first.rows[0].id, order: second.rows[0].order }] },
 });
 ```
+
+## Day 5 follow-up acceptance
+
+The owner approved final manual acceptance of D4-03, D4-06 and D4-16 in Step 5.16. The original Day 4 results above record the status at the time of testing. See the [Day 5 checklist](../integration/day-5-manual-testing-checklist.md) for local evidence and owner-confirmed Windows results.
