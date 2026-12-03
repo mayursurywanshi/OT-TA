@@ -4,6 +4,8 @@ import { initialMigration } from "./migrations/001-initial.js";
 
 import { dutyCalculationMigration } from "./migrations/002-duty-calculation.js";
 
+import { printedDocumentsMigration } from "./migrations/003-printed-documents.js";
+
 export interface Migration {
   version: number;
   name: string;
@@ -13,6 +15,7 @@ export interface Migration {
 const migrations: readonly Migration[] = [
   initialMigration,
   dutyCalculationMigration,
+  printedDocumentsMigration,
 ];
 
 export class DatabaseError extends Error {}

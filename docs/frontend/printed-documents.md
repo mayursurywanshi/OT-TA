@@ -1,5 +1,13 @@
 # Printed Documents
 
+Open **OT Dashboard → View Documents** in the desktop app. Saved PDFs are listed newest first. Search by filename, register ID or duty period, and filter by overlapping duty dates. The list shows the historical register ID and dates, UTC generation time, page count, size and current integrity status. Refresh checks those statuses again.
+
+**View** is available for verified PDFs. It opens the original saved bytes in a restricted offline viewer. **Review Unindexed Files** lists unindexed output and temporary files for inspection. Recovery review is read-only. Reprint is disabled pending validation of native printing from the original PDF. Saved PDF history is desktop-only. **Go to Print Preview**, **Back** and **Home** retain their existing navigation.
+
+## Historical Step 3.9 design and acceptance
+
+The following describes the placeholder before saved PDF history was introduced.
+
 Open **OT Dashboard → View Documents**. The screen uses the approved application shell and theme. It shows **Filter Documents**, **Saved Documents**, and the shared connection status. Month and Year display **All months** and **All years**. The date fields display **DD/MM/YYYY**. All four fields and both filter buttons are disabled and skipped by keyboard Tab navigation. The explanation next to the controls describes when filtering becomes available.
 
 **No printed documents yet** describes the document collection in this release. The page does not inspect connected drives or display saved registers as documents. **Go to Print Preview** opens the existing selector without choosing a register. From that preview, **Back** returns to Printed Documents. From Printed Documents, **Back** returns to the OT Dashboard and **Home** returns to the main dashboard. Preview routes from the OT Dashboard and an open register retain their existing behavior.
@@ -8,7 +16,7 @@ The three files in `frontend/src/modules/ot/printed-documents/` are `printed-doc
 
 Day 6 will address PDF generation, storage, retrieval, opening and reprinting. Metadata, filenames, filtering by duty period or generation date, and deletion policy remain pending. Original Image 2 comparison and final print layout also remain pending.
 
-## Step 3.9 owner acceptance
+### Step 3.9 owner acceptance
 
 The owner approved the design with **18/18** checks passed, zero failed, blocked or pending, and no additional feedback. Cumulative owner-reported manual acceptance is **285/285**. Actual document operations remain deferred until Day 6.
 
@@ -31,7 +39,7 @@ The owner approved the design with **18/18** checks passed, zero failed, blocked
 17. No PDF or document output is created — Passed.
 18. Existing saved register information remains unchanged — Passed.
 
-## Verification
+### Step 3.9 verification
 
 Native and Docker each passed **284/284**, including both new page-rendering tests and all 282 existing tests. Database regression passed **15/15**. Real Chrome verified navigation from the dashboard, keyboard focus, the disabled controls and the saved-register preview. It also checked four viewport sizes at 100%, 125% and 150% simulated browser content zoom. Physical Windows scaling remains scheduled for Step 3.12.
 
@@ -39,7 +47,7 @@ Real macOS Electron verified the same Printed Documents to Print Preview workflo
 
 Git and Docker exclude printed output directories. The three explicitly named files under the feature source directory are eligible for Git and the Docker test build.
 
-## Isolated owner acceptance
+### Historical isolated owner acceptance
 
 Use a fresh disposable copy for each mode. The existing dependencies in the project are linked into the copy. Run from the project root. Set `fixture_mode=native` for Chrome or `fixture_mode=desktop` for Electron.
 

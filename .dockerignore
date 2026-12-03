@@ -34,6 +34,15 @@
 !frontend/src/services/use-backend-connection.ts
 !frontend/src/pages/verification/verification-page.tsx
 !frontend/src/main.tsx
+!frontend/src/modules/ot/print-preview/print-duty-table.css
+!frontend/src/modules/ot/print-preview/print-register-page.css
+!frontend/src/modules/ot/print-preview/print-duty-table.tsx
+!frontend/src/modules/ot/print-preview/print-register-page.tsx
+!frontend/src/modules/ot/print-preview/print-preview-state.ts
+!frontend/src/modules/ot/print-preview/print-pagination.ts
+!frontend/src/modules/ot/print-preview/isolated-print-document.tsx
+!frontend/src/modules/ot/print-preview/native-print-request.ts
+!frontend/src/modules/ot/print-preview/native-print-request.test.ts
 !frontend/src/services/api.ts
 !frontend/src/services/api.test.ts
 !frontend/src/styles/application.css
@@ -53,6 +62,13 @@
 !backend/src/electron/ipc/train/station.ipc.ts
 !backend/src/electron/ipc/train/train.ipc.ts
 !backend/tests/electron/business-ipc.test.ts
+!shared/types/ipc/printing.ts
+!backend/tests/electron/printing.test.ts
+!backend/tests/electron/pdf-storage.test.ts
+!backend/src/electron/printing/preparation.ts
+!backend/src/electron/printing/native-print.ts
+!backend/src/electron/printing/offline-pdf.ts
+!backend/src/electron/printing/pdf-storage.ts
 !frontend/src/modules/ot/duty-entry/daily-duty-data.ts
 !frontend/src/modules/ot/duty-entry/daily-duty-dialog.tsx
 !frontend/src/modules/ot/duty-entry/daily-duty.test.ts
@@ -140,6 +156,12 @@
 !backend/src/database/migrations.ts
 !backend/src/database/migrations/001-initial.ts
 !backend/src/database/migrations/002-duty-calculation.ts
+!backend/src/database/migrations/003-printed-documents.ts
+!backend/src/electron/printing/document-history.ts
+!backend/src/electron/printing/documents-ipc.ts
+!backend/src/electron/printing/saved-document-viewer.ts
+!backend/tests/electron/document-history.test.ts
+!shared/types/ipc/printed-documents.ts
 !backend/src/electron/database.ts
 !shared/types/ot/common.ts
 !shared/types/ot/register.ts
@@ -304,3 +326,12 @@ README.md
 !frontend/src/modules/ot/printed-documents/printed-documents-page.tsx
 !frontend/src/modules/ot/printed-documents/document-filters.tsx
 !frontend/src/modules/ot/printed-documents/printed-documents.test.ts
+
+# Keep private reference and diagnostic evidence out of build contexts.
+**/1001951251.[jJ][pP][gG]
+**/1001951252.[jJ][pP][gG]
+**/diagnostic-runtime
+**/diagnostic-evidence*.jsonl
+**/diagnostic-summary*.json
+**/deferred-reprint-source.tar.gz
+**/.otta-package-app-*

@@ -1,29 +1,23 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Box, Typography } from "@mui/material";
 import type { OtRegister } from "../../../../../shared/types/ot/register.js";
 import {
   formatCivilDate,
   formatCivilDateTime,
 } from "../../../utils/civil-format.js";
-import { DutyTable } from "../duty-entry/duty-table.js";
+import { PrintDutyTable } from "./print-duty-table.js";
+import { paginateDuties, type PrintBodyRow } from "./print-pagination.js";
+import type { PrintLayoutStatus } from "./print-register-page.js";
 import { dutyLabels } from "../duty-entry/duty-form-data.js";
 import type { Entry } from "../duty-entry/duty-form-data.js";
 
-export const paperWidth = 297;
-export const paperHeight = 210;
+import { paperWidth, PrintRegisterPage } from "./print-register-page.js";
 const pxPerMm = 96 / 25.4;
 
-export function fitPaper(width: number, height: number) {
-  return Math.min(
-    100,
-    Math.max(
-      1,
-      Math.floor(
-        Math.min(
-          width / (paperWidth * pxPerMm),
-          height / (paperHeight * pxPerMm),
-        ) * 100,
-      ),
-    ),
+export function fitPaperWidth(width: number) {
+  return Math.max(
+    1,
+    Math.min(200, Math.floor((width / (paperWidth * pxPerMm)) * 100)),
   );
 }
 
@@ -35,70 +29,56 @@ export function RegisterPaperPreview({
   record,
   entries,
   zoom,
+  onValidation,
 }: {
   record: OtRegister;
   entries: Entry[];
   zoom: number;
+  onValidation?: (status: PrintLayoutStatus, pages: number) => void;
 }) {
-  const fields = [
-    ["Employee Name", record.employee.name],
-    ["Designation", record.employee.designation],
-    ["P.F. Number", record.employee.pfNumber],
-    ["Account / Ticket Number", record.employee.accountOrTicketNumber],
-    ["Headquarters", record.employee.headquarters],
-    ["Shed / Yard", record.employee.shedOrYard],
-    ["Period From", formatCivilDate(record.period.from)],
-    ["Period To", formatCivilDate(record.period.to)],
-    ["Month", record.period.month],
-    ["Year", record.period.year],
-  ] as const;
+  const document = useMemo(
+    () => ({ record, pages: paginateDuties(entries) }),
+    [record, entries],
+  );
+  const [validation, setValidation] = useState<{
+    document: typeof document;
+    pages: Partial<Record<number, PrintLayoutStatus>>;
+  }>();
+  const statuses = validation?.document === document ? validation.pages : {};
+  const status = document.pages.some(
+    (_, index) => statuses[index] === "overflow",
+  )
+    ? "overflow"
+    : document.pages.every((_, index) => statuses[index] === "valid")
+      ? "valid"
+      : "pending";
+  useEffect(() => {
+    onValidation?.(status, document.pages.length);
+  }, [document, onValidation, status]);
   const withoutRows = entries.filter((entry) => !entry.rows.length);
   return (
-    <Box
-      component="article"
-      aria-label="Overtime duty register paper"
-      sx={{
-        width: `${paperWidth}mm`,
-        minHeight: `${paperHeight}mm`,
-        boxSizing: "border-box",
-        zoom: zoom / 100,
-        p: "8mm",
-        mx: "auto",
-        bgcolor: "background.paper",
-        color: "text.primary",
-        boxShadow: 1,
-        overflowWrap: "anywhere",
-        "& dl, & dd": { m: 0 },
-      }}
-    >
-      <Typography
-        component="h2"
-        variant="h3"
-        sx={{ textAlign: "center", mb: 2 }}
-      >
-        OVERTIME DUTY REGISTER
-      </Typography>
-      <Box
-        component="dl"
-        sx={{
-          display: "grid",
-          gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
-          gap: 1,
-          pb: 2,
-        }}
-      >
-        {fields.map(([label, value]) => (
-          <Box key={label} sx={{ minWidth: 0 }}>
-            <Typography component="dt" variant="body2" sx={{ fontWeight: 700 }}>
-              {label}
-            </Typography>
-            <Typography component="dd" variant="body2">
-              {value}
-            </Typography>
-          </Box>
-        ))}
-      </Box>
-      <DutyTable entries={entries} />
+    <div className="otta-print-document" data-print-document-layout={status}>
+      {document.pages.map((rows, index) => (
+        <PaperPage
+          key={index}
+          record={record}
+          rows={rows}
+          zoom={zoom}
+          pageNumber={index + 1}
+          onValidation={(status) =>
+            setValidation((previous) => {
+              const pages =
+                previous?.document === document ? previous.pages : {};
+              return pages[index] === status
+                ? previous
+                : { document, pages: { ...pages, [index]: status } };
+            })
+          }
+        />
+      ))}
+      {document.pages[0]?.[0]?.kind === "blank" && (
+        <Typography>No duty rows have been recorded.</Typography>
+      )}
       {withoutRows.length > 0 && (
         <Box component="section" sx={{ mt: 2 }}>
           <Typography component="h3" variant="body2" sx={{ fontWeight: 700 }}>
@@ -151,6 +131,44 @@ export function RegisterPaperPreview({
           </Box>
         </Box>
       )}
-    </Box>
+    </div>
+  );
+}
+
+function PaperPage({
+  record,
+  rows,
+  zoom,
+  pageNumber,
+  onValidation,
+}: {
+  record: OtRegister;
+  rows: PrintBodyRow[];
+  zoom: number;
+  pageNumber: number;
+  onValidation: (status: PrintLayoutStatus) => void;
+}) {
+  const [body, setBody] = useState<{
+    rows: PrintBodyRow[];
+    errors: string[];
+  }>();
+  const validate = useCallback((rows: PrintBodyRow[], errors: string[]) => {
+    setBody((previous) =>
+      previous?.rows === rows &&
+      previous.errors.join("\n") === errors.join("\n")
+        ? previous
+        : { rows, errors },
+    );
+  }, []);
+  return (
+    <PrintRegisterPage
+      record={record}
+      zoom={zoom}
+      pageNumber={pageNumber}
+      bodyErrors={body?.rows === rows ? body.errors : undefined}
+      onValidation={onValidation}
+    >
+      <PrintDutyTable rows={rows} onValidation={validate} />
+    </PrintRegisterPage>
   );
 }

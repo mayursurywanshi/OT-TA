@@ -1,0 +1,98 @@
+.otta-print-duty-frame {
+  position: relative;
+  width: 277mm;
+}
+
+/* Paint the outer rule inside the existing grid without rounding a CSS outline to whole pixels. */
+.otta-print-duty-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 0.45mm black;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.otta-print-duty-table {
+  width: 277mm;
+  table-layout: fixed;
+  border-spacing: 0;
+  color: black;
+  background: white;
+  text-align: center;
+  font-size: 8pt;
+  line-height: 1.08;
+  font-variant-numeric: tabular-nums;
+}
+
+.otta-print-duty-table th,
+.otta-print-duty-table td {
+  position: relative;
+  padding: 0;
+  vertical-align: middle;
+  text-align: center;
+  box-shadow: inset -0.25mm -0.25mm black;
+}
+
+.otta-print-duty-table thead th {
+  font-size: 8.5pt;
+  padding-inline: 0.65mm;
+}
+
+.otta-print-duty-heading {
+  height: 13mm;
+}
+
+.otta-print-duty-station {
+  height: 24mm;
+}
+
+.otta-print-duty-numbers {
+  height: 7mm;
+}
+
+.otta-print-duty-table tbody tr {
+  height: 7.2mm;
+}
+
+.otta-print-duty-table tbody th {
+  font-weight: normal;
+}
+
+.otta-print-duty-content {
+  padding: 0.25mm 0.65mm;
+  overflow-wrap: anywhere;
+}
+
+.otta-print-duty-compact {
+  font-size: 7.5pt;
+}
+
+.otta-print-duty-annotation {
+  box-sizing: border-box;
+  position: absolute;
+  inset-inline-start: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  padding-inline: 0.65mm;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.otta-print-duty-label {
+  display: grid;
+  grid-template-columns: minmax(1.5mm, 1fr) minmax(0, max-content) minmax(
+      1.5mm,
+      1fr
+    );
+  gap: 0.5mm;
+  align-items: center;
+  font-weight: bold;
+}
+
+.otta-print-duty-label::before,
+.otta-print-duty-label::after {
+  content: "";
+  block-size: 0.25mm;
+  background: black;
+}

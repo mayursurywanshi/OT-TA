@@ -83,7 +83,7 @@ function timing(
           sx={{
             display: "block",
             whiteSpace: "nowrap",
-            fontSize: paper ? "0.9em" : "0.75rem",
+            fontSize: paper ? "inherit" : "0.75rem",
           }}
         >
           {formatCivilDate(date)}
@@ -104,11 +104,47 @@ function projectedValue<T>(
   return cell?.state === "not-applicable" ? "—" : null;
 }
 
-function rowValues(
+function displayedDutyType(entry: Entry, row: Entry["rows"][number]) {
+  return entry.calculation &&
+    entry.calculation.status !== "legacy" &&
+    row.calculation?.journeyProjection?.representation === "in-route"
+    ? "IN_ROUTE"
+    : entry.type;
+}
+
+export function specialDutyLabel(entry: Entry, row: Entry["rows"][number]) {
+  const type = displayedDutyType(entry, row);
+  return ["MAINTENANCE", "TR", "LAP", "IN_ROUTE"].includes(type)
+    ? dutyLabels[type]
+    : undefined;
+}
+
+export function orderedDutyRows(entries: Entry[]) {
+  return entries
+    .flatMap((entry) => entry.rows.map((row, index) => ({ entry, row, index })))
+    .sort(
+      (a, b) =>
+        a.row.dutyDate.localeCompare(b.row.dutyDate) ||
+        a.row.order - b.row.order ||
+        a.row.id - b.row.id,
+    );
+}
+
+export function displayedProgressiveMinutes(
+  entry: Entry,
+  row: Entry["rows"][number],
+) {
+  return entry.calculation && entry.calculation.status !== "legacy"
+    ? (row.calculation?.effectiveProgressiveMinutes ?? null)
+    : row.overrides.progressiveMinutes;
+}
+
+export function rowValues(
   entry: Entry,
   row: Entry["rows"][number],
   index: number,
   paper: boolean,
+  includeSpecialLabel = true,
 ) {
   const t = entry.timings;
   const first = index === 0;
@@ -119,14 +155,11 @@ function rowValues(
   const dutyMinutes = managed
     ? row.calculation?.effectiveDutyMinutes
     : (row.overrides.dutyMinutes ?? row.calculatedDutyMinutes);
-  const progressiveMinutes = managed
-    ? row.calculation?.effectiveProgressiveMinutes
-    : row.overrides.progressiveMinutes;
+  const progressiveMinutes = displayedProgressiveMinutes(entry, row);
   const projection = managed ? row.calculation?.journeyProjection : null;
   const useProjection =
     managed && (projection != null || entry.type === "TRAIN_DUTY");
-  const rowType =
-    projection?.representation === "in-route" ? "IN_ROUTE" : entry.type;
+  const rowType = displayedDutyType(entry, row);
   const special = ["MAINTENANCE", "TR", "LAP", "IN_ROUTE"].includes(rowType);
   const trainNumber = useProjection
     ? projectedValue(projection?.trainNumber, (number) => number)
@@ -165,9 +198,12 @@ function rowValues(
   ]
     .filter(Boolean)
     .join(". ");
+  const trainText = [trainNumber, first ? entry.description : null]
+    .filter(Boolean)
+    .join(" · ");
   return [
-    <>
-      {special && (
+    special && includeSpecialLabel ? (
+      <>
         <Box
           component="span"
           sx={{
@@ -188,11 +224,11 @@ function rowValues(
         >
           {dutyLabels[rowType]}
         </Box>
-      )}
-      {[trainNumber, first ? entry.description : null]
-        .filter(Boolean)
-        .join(" · ")}
-    </>,
+        {trainText}
+      </>
+    ) : (
+      trainText
+    ),
     useProjection
       ? projectedValue(projection?.fromStation, stationLabel)
       : first && stationLabel(entry.train.from),
@@ -302,18 +338,10 @@ export function DutyTable({
   select?: (target: DutySelection) => void;
 }) {
   const paper = !select;
-  const rows = entries.flatMap((entry) =>
-    entry.rows.map((row, index) => ({ entry, row, index })),
-  );
-  rows.sort(
-    (a, b) =>
-      a.row.dutyDate.localeCompare(b.row.dutyDate) ||
-      a.row.order - b.row.order ||
-      a.row.id - b.row.id,
-  );
+  const rows = orderedDutyRows(entries);
   return (
     <>
-      {!rows.length && (
+      {!paper && !rows.length && (
         <Typography>No duty rows have been recorded.</Typography>
       )}
       <TableContainer
@@ -409,6 +437,9 @@ export function DutyTable({
           </TableBody>
         </Table>
       </TableContainer>
+      {paper && !rows.length && (
+        <Typography>No duty rows have been recorded.</Typography>
+      )}
       {select &&
         entries
           .filter((entry) => !entry.rows.length)

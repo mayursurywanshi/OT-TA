@@ -1,3 +1,4 @@
+import { initializePrintAdapter } from "./printing/native-print.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
@@ -20,12 +21,28 @@ import { isTrustedSender } from "./ipc/common/handler.js";
 import { appUrl, handleHealth } from "./ipc.js";
 import { serveAsset } from "./protocol.js";
 import { prepareStorage, resolveStorage } from "./storage.js";
+import { createDocumentHistory } from "./printing/document-history.js";
+import { dispatchDocuments } from "./printing/documents-ipc.js";
+import { createSavedDocumentViewer } from "./printing/saved-document-viewer.js";
+import { storePortablePdf } from "./printing/pdf-storage.js";
+import { createPrintPreparation } from "./printing/preparation.js";
+import { createPrintRenderContext } from "./printing/render-context.js";
+import { createRegisterService } from "../modules/ot/register/register.service.js";
+import { createDutyService } from "../modules/ot/duty-entry/duty.service.js";
 import { createWindow } from "./window.js";
+
+import { dutyResponse } from "../../../shared/validations/ot/duty-entry.js";
+import { registerResponse } from "../../../shared/validations/ot/register.js";
+
+const printDutyEntries = dutyResponse.array();
 
 app.setName("OT-TA");
 app.commandLine.appendSwitch("disable-background-networking");
 protocol.registerSchemesAsPrivileged([
-  { scheme: "otta", privileges: { standard: true, secure: true } },
+  {
+    scheme: "otta",
+    privileges: { standard: true, secure: true },
+  },
 ]);
 
 let mainWindow: BrowserWindow | undefined;
@@ -39,7 +56,14 @@ let smokeData: string | undefined;
 let database: DatabaseSync | undefined;
 let handlers: ReturnType<typeof createBusinessHandlers> | undefined;
 
+let printing: ReturnType<typeof createPrintPreparation> | undefined;
+
+let history: ReturnType<typeof createDocumentHistory> | undefined;
+let documentViewer: ReturnType<typeof createSavedDocumentViewer> | undefined;
+
 function closeDatabase() {
+  history = undefined;
+  printing?.invalidate();
   handlers = undefined;
   const connection = database;
   database = undefined;
@@ -48,6 +72,8 @@ function closeDatabase() {
 
 function cleanup() {
   try {
+    documentViewer?.close();
+    printing?.dispose();
     closeDatabase();
   } finally {
     if (smokeData) rmSync(smokeData, { recursive: true, force: true });
@@ -92,6 +118,8 @@ async function openWindow(
   mainWindow = window;
   window.once("closed", () => {
     mainWindow = undefined;
+    documentViewer?.close();
+    printing?.invalidate();
   });
   await loaded;
   if (smoke) {
@@ -141,6 +169,7 @@ async function start() {
       ? initializeDatabase(databaseIn(smokeData))
       : openDesktopDatabase(storage, app.isPackaged);
     handlers = createBusinessHandlers(database);
+    history = createDocumentHistory(database, smokeData ?? storage.root);
   }
   function reopenForSmoke() {
     if (!smokeData) throw new Error("Smoke storage is unavailable.");
@@ -151,9 +180,15 @@ async function start() {
   for (const channel of Object.keys(handlers ?? {}) as (keyof ReturnType<
     typeof createBusinessHandlers
   >)[]) {
-    ipcMain.handle(channel, (event, ...args: unknown[]) =>
-      dispatchBusiness(trusted(event), handlers, channel, args),
-    );
+    ipcMain.handle(channel, (event, ...args: unknown[]) => {
+      const result = dispatchBusiness(trusted(event), handlers, channel, args);
+      if (
+        result.ok &&
+        /^ot:(?:register|duty):(?:create|update|delete)$/.test(channel)
+      )
+        printing?.invalidate();
+      return result;
+    });
   }
   app.on("will-quit", () => {
     try {
@@ -179,6 +214,64 @@ async function start() {
   rendererSession.protocol.handle("otta", (request) =>
     serveAsset(join(app.getAppPath(), "dist", "frontend"), request),
   );
+  const printAdapter = initializePrintAdapter();
+  const printContext = createPrintRenderContext(
+    join(app.getAppPath(), "dist", "frontend"),
+    fileURLToPath(new URL("./preload.cjs", import.meta.url)),
+    printAdapter,
+  );
+  const viewer = createSavedDocumentViewer();
+  documentViewer = viewer;
+  for (const action of [
+    "list",
+    "verify",
+    "view",
+    "reprint",
+    "review",
+  ] as const) {
+    ipcMain.handle(`ot:documents:${action}`, (event, ...args: unknown[]) =>
+      dispatchDocuments(trusted(event), action, args, history, viewer.view),
+    );
+  }
+  printing = createPrintPreparation({
+    read(id) {
+      const connection = database;
+      if (!connection) throw new Error("Database unavailable.");
+      const registers = createRegisterService(connection);
+      const snapshot = createDutyService(connection).readRegisterSnapshot(
+        id,
+        () => registers.get(id),
+      );
+      return {
+        record: registerResponse.parse(snapshot.record),
+        entries: printDutyEntries.parse(snapshot.entries),
+      };
+    },
+    ...printContext,
+    indexPdf(record, file, certificate) {
+      if (!history) throw Error("Document history unavailable.");
+      history.record(record, file, certificate);
+    },
+    savePdf: (record, bytes, authorize, signal) =>
+      storePortablePdf(
+        smokeData ?? storage.root,
+        record,
+        bytes,
+        authorize,
+        signal,
+      ),
+  });
+  for (const action of [
+    "prepare",
+    "status",
+    "cancel",
+    "submit",
+    "generatePdf",
+  ] as const) {
+    ipcMain.handle(`ot:print:${action}`, (event, ...args: unknown[]) =>
+      printing!.dispatch(trusted(event), action, args),
+    );
+  }
   ipcMain.handle("otta:health", (event, ...args: unknown[]) => {
     return handleHealth(
       trusted(event),

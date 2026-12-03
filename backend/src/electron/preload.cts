@@ -1,8 +1,24 @@
 import electron = require("electron");
 import type { DesktopBridge } from "../../../shared/types/desktop.js";
 
+import type { PrintRendererBridge } from "../../../shared/types/ipc/printing.js";
+
 const ipc = electron.ipcRenderer;
 const bridge: DesktopBridge = {
+  documents: {
+    list: (filters) => ipc.invoke("ot:documents:list", filters),
+    verify: (id) => ipc.invoke("ot:documents:verify", id),
+    view: (id) => ipc.invoke("ot:documents:view", id),
+    reprint: (id) => ipc.invoke("ot:documents:reprint", id),
+    review: () => ipc.invoke("ot:documents:review"),
+  },
+  printing: {
+    prepare: (input) => ipc.invoke("ot:print:prepare", input),
+    status: (input) => ipc.invoke("ot:print:status", input),
+    submit: (input) => ipc.invoke("ot:print:submit", input),
+    generatePdf: (input) => ipc.invoke("ot:print:generatePdf", input),
+    cancel: (input) => ipc.invoke("ot:print:cancel", input),
+  },
   getHealth: () => ipc.invoke("otta:health"),
   ot: {
     register: {
@@ -36,4 +52,12 @@ const bridge: DesktopBridge = {
   },
 };
 
-electron.contextBridge.exposeInMainWorld("otTa", bridge);
+if (location.href === "otta://print/index.html") {
+  const printing: PrintRendererBridge = {
+    snapshot: () => ipc.invoke("ot:print-render:snapshot"),
+    report: (input) => ipc.invoke("ot:print-render:report", input),
+  };
+  electron.contextBridge.exposeInMainWorld("otTaPrint", printing);
+} else if (location.href === "otta://app/index.html") {
+  electron.contextBridge.exposeInMainWorld("otTa", bridge);
+}

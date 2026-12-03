@@ -19,6 +19,12 @@ export function assetPath(url: string) {
   return match?.[1];
 }
 
+export function printAssetUrl(url: string) {
+  if (!url.startsWith("otta://print/")) return undefined;
+  const asset = "otta://app/" + url.slice("otta://print/".length);
+  return assetPath(asset) ? asset : undefined;
+}
+
 export async function serveAsset(root: string, request: Request) {
   const relative = assetPath(request.url);
   if (request.method !== "GET" || !relative)

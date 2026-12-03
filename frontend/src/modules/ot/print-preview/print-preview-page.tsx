@@ -1,6 +1,12 @@
-import { Box, Button, Stack, Typography } from "@mui/material";
-import { useEffect, useRef, useState } from "react";
-import type { OtRegister } from "../../../../../shared/types/ot/register.js";
+import {
+  Box,
+  Button,
+  MenuItem,
+  Stack,
+  TextField,
+  Typography,
+} from "@mui/material";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ConnectionFeedback } from "../../../components/common/connection-feedback.js";
 import type { ConnectionFeedbackProps } from "../../../components/common/connection-feedback.js";
 import {
@@ -8,22 +14,23 @@ import {
   LoadingState,
 } from "../../../components/common/feedback.js";
 import { PageHeading } from "../../../components/common/page-heading.js";
-import { dutyApi } from "../duty-entry/duty-api.js";
-import {
-  dutyBelongsToRegister,
-  type Entry,
-} from "../duty-entry/duty-form-data.js";
-import { registerApi } from "../register/register-api.js";
 import { PreviewRegisterSelector } from "./preview-register-selector.js";
 import {
-  fitPaper,
+  fitPaperWidth,
   RegisterPaperPreview,
   stepZoom,
 } from "./register-paper-preview.js";
+import type { PrintLayoutStatus } from "./print-register-page.js";
+import {
+  boundedPage,
+  loadPreview,
+  matchingPreview,
+  previewEligibility,
+  type PreviewRequest,
+  type PreviewResult,
+} from "./print-preview-state.js";
 
-type PreviewResult =
-  { record: OtRegister; entries: Entry[] } | { error: string };
-type Request = { id: number };
+import { submitPreviewPrint } from "./native-print-request.js";
 
 export function PrintPreviewPage({
   initialId,
@@ -36,52 +43,43 @@ export function PrintPreviewPage({
   create: () => void;
   savedRegisters: () => void;
 }) {
-  const [request, setRequest] = useState<Request | undefined>(() =>
+  const [request, setRequest] = useState<PreviewRequest | undefined>(() =>
     initialId === null ? undefined : { id: initialId },
   );
   const [response, setResponse] = useState<{
-    request: Request;
+    request: PreviewRequest;
     result: PreviewResult;
   }>();
   const [scale, setScale] = useState<number | "fit">("fit");
   const [fit, setFit] = useState(100);
   const viewport = useRef<HTMLDivElement>(null);
-  const result = response?.request === request ? response?.result : undefined;
+  const [page, setPage] = useState(1);
+  const [printing, setPrinting] = useState(false);
+  const [printResult, setPrintResult] = useState<string>();
+  const printJob = useRef<AbortController>(null);
+  const bridge = globalThis.window?.otTa?.printing;
+  const [validation, setValidation] = useState<{
+    request: PreviewRequest;
+    status: PrintLayoutStatus;
+    pages: number;
+  }>();
+  const result = matchingPreview(request, response);
   const busy = Boolean(request && !result);
   const zoom = scale === "fit" ? fit : scale;
+  const layout = validation?.request === request ? validation : undefined;
+  const total = layout?.pages ?? 0;
+  const shownPage = boundedPage(page, total);
+  const eligibility = previewEligibility(
+    request,
+    result,
+    layout?.status ?? "pending",
+  );
 
   useEffect(() => {
     if (!request) return;
     let current = true;
-    void Promise.all([
-      registerApi.get(request.id),
-      dutyApi.list(request.id),
-    ]).then(([header, duties]) => {
-      if (!current) return;
-      let result: PreviewResult;
-      if (
-        (!header.ok && header.error.code === "REGISTER_NOT_FOUND") ||
-        (!duties.ok && duties.error.code === "REGISTER_NOT_FOUND")
-      ) {
-        result = {
-          error:
-            "The selected register no longer exists. Choose a saved register to continue.",
-        };
-      } else if (!header.ok || header.data.id !== request.id) {
-        result = { error: "The selected register could not be loaded." };
-      } else if (
-        !duties.ok ||
-        duties.data.items.some(
-          (entry) => !dutyBelongsToRegister(entry, request.id),
-        )
-      ) {
-        result = {
-          error: "Duty entries for the selected register could not be loaded.",
-        };
-      } else {
-        result = { record: header.data, entries: duties.data.items };
-      }
-      setResponse({ request, result });
+    void loadPreview(request.id).then((result) => {
+      if (current) setResponse({ request, result });
     });
     return () => {
       current = false;
@@ -92,13 +90,87 @@ export function PrintPreviewPage({
     const region = viewport.current;
     if (!region) return;
     const observer = new ResizeObserver(() =>
-      setFit(fitPaper(region.clientWidth - 32, region.clientHeight - 32)),
+      setFit(fitPaperWidth(region.clientWidth - 32)),
     );
     observer.observe(region);
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    const region = viewport.current;
+    const sheet = region?.querySelector(`[data-print-page="${shownPage}"]`);
+    if (region && sheet)
+      region.scrollTop +=
+        sheet.getBoundingClientRect().top -
+        region.getBoundingClientRect().top -
+        16;
+  }, [request, shownPage, total, zoom]);
+
+  const updateValidation = useCallback(
+    (status: PrintLayoutStatus, pages: number) => {
+      if (!request) return;
+      setValidation((previous) =>
+        previous?.request === request &&
+        previous.status === status &&
+        previous.pages === pages
+          ? previous
+          : { request, status, pages },
+      );
+      setPage((value) => boundedPage(value, pages));
+    },
+    [request],
+  );
+
+  function goToPage(value: number) {
+    const next = boundedPage(value, total);
+    setPage(next);
+  }
+
+  useEffect(
+    () => () => {
+      const job = printJob.current;
+      printJob.current = null;
+      job?.abort();
+    },
+    [],
+  );
+
+  async function output(kind: "print" | "pdf") {
+    if (
+      !bridge ||
+      printJob.current ||
+      !eligibility.eligible ||
+      !result ||
+      !("record" in result)
+    )
+      return;
+    const job = new AbortController();
+    printJob.current = job;
+    setPrintResult(undefined);
+    setPrinting(true);
+    try {
+      const message = await submitPreviewPrint(
+        bridge,
+        result,
+        job.signal,
+        kind,
+      );
+      if (!job.signal.aborted) setPrintResult(message);
+    } finally {
+      if (printJob.current === job) {
+        printJob.current = null;
+        setPrinting(false);
+      }
+    }
+  }
+
+  function cancelPreparation() {
+    printJob.current?.abort();
+    setPrintResult(undefined);
+  }
+
   function refresh() {
+    cancelPreparation();
     if (request) setRequest({ id: request.id });
   }
 
@@ -109,7 +181,11 @@ export function PrintPreviewPage({
         description="Review the saved overtime duty register on A4 landscape paper."
       />
       <PreviewRegisterSelector
-        load={(id) => setRequest({ id })}
+        load={(id) => {
+          cancelPreparation();
+          if (id !== request?.id) setPage(1);
+          setRequest({ id });
+        }}
         create={create}
         savedRegisters={savedRegisters}
         loadingId={busy ? request?.id : undefined}
@@ -130,7 +206,7 @@ export function PrintPreviewPage({
           Refresh Preview
         </Button>
         <Button
-          disabled={zoom <= 50}
+          disabled={!total || zoom <= 50}
           onClick={() => setScale(stepZoom(zoom, -1))}
         >
           Zoom Out
@@ -139,24 +215,103 @@ export function PrintPreviewPage({
           {zoom}%
         </Typography>
         <Button
-          disabled={zoom >= 200}
+          disabled={!total || zoom >= 200}
           onClick={() => setScale(stepZoom(zoom, 1))}
         >
           Zoom In
         </Button>
-        <Button onClick={() => setScale("fit")}>Fit Page</Button>
-        <Button onClick={() => setScale(100)}>Reset Zoom</Button>
-        <Button variant="outlined" disabled>
+        <Button
+          disabled={!total || scale === "fit"}
+          onClick={() => setScale("fit")}
+        >
+          Fit to Width
+        </Button>
+        <Button
+          disabled={!total || scale === 100}
+          onClick={() => setScale(100)}
+        >
+          Reset Zoom
+        </Button>
+        <Button
+          variant="outlined"
+          disabled={!bridge || !eligibility.eligible || printing}
+          onClick={() => void output("print")}
+        >
           Print
         </Button>
-        <Button variant="outlined" disabled>
+        <Button
+          variant="outlined"
+          disabled={!bridge?.generatePdf || !eligibility.eligible || printing}
+          onClick={() => void output("pdf")}
+        >
           Save PDF
         </Button>
       </Stack>
-      <Typography variant="body2" color="text.secondary">
-        The preview displays saved duty calculations. Final page preparation,
-        printing and PDF generation remain in Day 6.
-      </Typography>
+      {printing && (
+        <Typography role="status">
+          Preparing document or waiting for output…
+        </Typography>
+      )}
+      {printResult && <Typography role="status">{printResult}</Typography>}
+      {total > 0 && (
+        <Stack
+          direction="row"
+          spacing={1}
+          useFlexGap
+          sx={{ alignItems: "center", flexWrap: "wrap" }}
+          aria-label="Document pages"
+          role="group"
+        >
+          <Button
+            disabled={shownPage <= 1}
+            onClick={() => goToPage(shownPage - 1)}
+          >
+            Previous Page
+          </Button>
+          <TextField
+            select
+            size="small"
+            label="Go to page"
+            value={shownPage}
+            onChange={(event) => goToPage(Number(event.target.value))}
+          >
+            {Array.from({ length: total }, (_, index) => (
+              <MenuItem key={index + 1} value={index + 1}>
+                {index + 1}
+              </MenuItem>
+            ))}
+          </TextField>
+          <Typography role="status">
+            Page {shownPage} of {total}
+          </Typography>
+          <Button
+            disabled={shownPage >= total}
+            onClick={() => goToPage(shownPage + 1)}
+          >
+            Next Page
+          </Button>
+        </Stack>
+      )}
+      {result && "record" in result && (
+        <Box role="status" data-output-eligible={eligibility.eligible}>
+          {eligibility.eligible ? (
+            bridge ? (
+              "Preview validated and ready for output."
+            ) : (
+              "Preview validated. Printing is available in the desktop app."
+            )
+          ) : (
+            <>
+              <Typography>Preview only</Typography>
+              <ul>
+                {eligibility.reasons.map((reason) => (
+                  <li key={reason}>{reason}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </Box>
+      )}
       {!request && (
         <Typography>
           Select a saved register and choose Load Preview.
@@ -169,15 +324,6 @@ export function PrintPreviewPage({
           retry={{ label: "Retry Preview", run: refresh }}
         />
       )}
-      {result &&
-        "record" in result &&
-        result.entries.reduce((total, entry) => total + entry.rows.length, 0) >
-          14 && (
-          <Typography variant="body2">
-            All saved rows are shown in the scrollable continuation. Final page
-            breaks are pending.
-          </Typography>
-        )}
       <Box
         ref={viewport}
         role="region"
@@ -195,6 +341,8 @@ export function PrintPreviewPage({
       >
         {result && "record" in result && (
           <RegisterPaperPreview
+            key={request?.id}
+            onValidation={updateValidation}
             record={result.record}
             entries={result.entries}
             zoom={zoom}

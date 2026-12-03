@@ -82,7 +82,7 @@ export async function runDesktopSmoke(
   );
   assert.deepEqual(health, getHealth());
   const rendererIsolated: unknown = await contents.executeJavaScript(
-    'typeof require === "undefined" && typeof process === "undefined" && Object.keys(window.otTa).sort().join() === "getHealth,ot,station,train" && ["invoke","send","receive"].every(key => !(key in window.otTa))',
+    'typeof require === "undefined" && typeof process === "undefined" && Object.keys(window.otTa).sort().join() === "documents,getHealth,ot,printing,station,train" && ["invoke","send","receive"].every(key => !(key in window.otTa))',
   );
   assert.equal(rendererIsolated, true);
 

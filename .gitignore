@@ -156,3 +156,12 @@ frontend/src/modules/ot/printed-documents/*
 !frontend/src/modules/ot/printed-documents/printed-documents-page.tsx
 !frontend/src/modules/ot/printed-documents/document-filters.tsx
 !frontend/src/modules/ot/printed-documents/printed-documents.test.ts
+
+# Day 6 private reference and diagnostic artifacts
+1001951251.[jJ][pP][gG]
+1001951252.[jJ][pP][gG]
+diagnostic-runtime/
+diagnostic-evidence*.jsonl
+diagnostic-summary*.json
+deferred-reprint-source.tar.gz
+.otta-package-app-*/

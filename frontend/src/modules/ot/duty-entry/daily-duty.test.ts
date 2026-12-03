@@ -1315,13 +1315,24 @@ it.each(["REST", "IPC"] as const)(
         ];
         const visible = (markup: string) =>
           Array.from(
-            markup.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g),
+            markup
+              .split(/<tbody\b[^>]*>/)[1]!
+              .replace(/<tr data-print-row="[^"]+">[\s\S]*?<\/tr>/g, "")
+              .matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g),
             ([, cell]) =>
               cell
                 ?.replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, "")
                 .replace(/<[^>]*>/g, ""),
           );
-        expect(visible(views[0]!)).toEqual(visible(views[1]!));
+        const withoutAnnotations = (markup: string) =>
+          visible(markup).map((cell) =>
+            cell?.replace(/^(Maintenance Duty|TR|LAP|In Route)/, ""),
+          );
+        expect(withoutAnnotations(views[0]!)).toEqual(
+          withoutAnnotations(views[1]!),
+        );
+        for (const label of ["Maintenance Duty", "TR", "LAP", "In Route"])
+          expect(views[1]).toContain(`<span>${label}</span>`);
         for (const view of views) {
           expect(view.match(/scope="col"/g)).toHaveLength(14);
           expect(view.match(/scope="row"/g)).toHaveLength(9);

@@ -150,6 +150,20 @@ export function createDutyService(database: DatabaseSync) {
   const detail = (id: number) =>
     list(requireEntry(id).registerId, {}).find((entry) => entry.id === id)!;
   return {
+    readRegisterSnapshot: <Header>(
+      register: number,
+      readHeader: () => Header,
+    ) =>
+      operation(() =>
+        transaction(
+          database,
+          () => ({
+            record: readHeader(),
+            entries: list(register, {}),
+          }),
+          "read",
+        ),
+      ),
     create: (register: number, { rows = [], ...header }: CreateDuty) =>
       operation(() =>
         transaction(database, () => {
