@@ -1,5 +1,4 @@
 import { initializePrintAdapter } from "./printing/native-print.js";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import {
@@ -7,14 +6,13 @@ import {
   dialog,
   ipcMain,
   Menu,
+  net,
   protocol,
   session,
   type BrowserWindow,
   type Session,
 } from "electron";
 import type { DatabaseSync } from "node:sqlite";
-import { initializeDatabase } from "../database/connection.js";
-import { databaseIn } from "../database/location.js";
 import { openDesktopDatabase } from "./database.js";
 import { createBusinessHandlers, dispatchBusiness } from "./ipc/business.js";
 import { isTrustedSender } from "./ipc/common/handler.js";
@@ -29,10 +27,56 @@ import { createPrintPreparation } from "./printing/preparation.js";
 import { createPrintRenderContext } from "./printing/render-context.js";
 import { createRegisterService } from "../modules/ot/register/register.service.js";
 import { createDutyService } from "../modules/ot/duty-entry/duty.service.js";
+import {
+  createGatewayLookupRunner,
+  hostedLookupEndpoint,
+  privateLookupEndpoint,
+} from "./ipc/train/gateway-client.js";
+import { createCredentialSession } from "./ipc/train/online-lookup.credential.js";
+import {
+  createOnlineLookupIpc,
+  onlineLookupActions,
+} from "./ipc/train/online-lookup.ipc.js";
 import { createWindow } from "./window.js";
+import { createSmokeProfile } from "./smoke-profile.js";
+import { getHealth } from "../services/health.js";
 
 import { dutyResponse } from "../../../shared/validations/ot/duty-entry.js";
 import { registerResponse } from "../../../shared/validations/ot/register.js";
+
+import { gatewayTokenPattern } from "../../../shared/validations/train/online-lookup.js";
+
+const trainCredential = createCredentialSession(
+  async () => {
+    if (!mainWindow) return null;
+    const selection = await dialog.showOpenDialog(mainWindow, {
+      title: "Load private lookup access token for this session",
+      properties: ["openFile", "dontAddToRecent"],
+      filters: [{ name: "Credential files", extensions: ["key", "txt"] }],
+    });
+    return !selection.canceled && selection.filePaths.length === 1
+      ? (selection.filePaths[0] ?? null)
+      : null;
+  },
+  (token) => gatewayTokenPattern.test(token),
+);
+// The official provider credential is held by the private server only.
+const lookupEndpoint = app.commandLine.hasSwitch("ignore-certificate-errors")
+  ? undefined
+  : process.env.OTTA_HOSTED_LOOKUP_GATEWAY_ORIGIN !== undefined
+    ? hostedLookupEndpoint(process.env.OTTA_HOSTED_LOOKUP_GATEWAY_ORIGIN)
+    : privateLookupEndpoint(process.env.OTTA_LOOKUP_GATEWAY_ORIGIN);
+const dispatchOnlineLookup = createOnlineLookupIpc(
+  trainCredential,
+  lookupEndpoint
+    ? createGatewayLookupRunner(lookupEndpoint, (input, init) =>
+        net.fetch(String(input), {
+          ...init,
+          bypassCustomProtocolHandlers: true,
+        }),
+      )
+    : undefined,
+);
 
 const printDutyEntries = dutyResponse.array();
 
@@ -46,13 +90,8 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let mainWindow: BrowserWindow | undefined;
-const smoke =
-  (!app.isPackaged || process.platform === "win32") &&
-  process.argv.includes("--otta-smoke");
-let smokeHealthBlocked = smoke;
+let smoke: ReturnType<typeof createSmokeProfile>;
 let quitting = false;
-let smokeResultPath: string | undefined;
-let smokeData: string | undefined;
 let database: DatabaseSync | undefined;
 let handlers: ReturnType<typeof createBusinessHandlers> | undefined;
 
@@ -71,13 +110,14 @@ function closeDatabase() {
 }
 
 function cleanup() {
+  trainCredential.clear();
   try {
     documentViewer?.close();
     printing?.dispose();
     closeDatabase();
   } finally {
-    if (smokeData) rmSync(smokeData, { recursive: true, force: true });
-    smokeData = undefined;
+    smoke?.dispose();
+    smoke = undefined;
   }
 }
 
@@ -108,7 +148,7 @@ function showStartupError() {
 
 async function openWindow(
   rendererSession: Session,
-  reopenForSmoke: () => void,
+  reopenDatabase: () => DatabaseSync | undefined,
 ) {
   if (mainWindow || quitting) return;
   const { window, loaded } = createWindow(
@@ -117,27 +157,13 @@ async function openWindow(
   );
   mainWindow = window;
   window.once("closed", () => {
+    trainCredential.clear();
     mainWindow = undefined;
     documentViewer?.close();
     printing?.invalidate();
   });
   await loaded;
-  if (smoke) {
-    const { runDesktopSmoke } = await import("./smoke.js");
-    const result = await runDesktopSmoke(
-      window,
-      () => {
-        smokeHealthBlocked = false;
-      },
-      reopenForSmoke,
-    );
-    if (smokeResultPath) {
-      writeFileSync(smokeResultPath, JSON.stringify(result) + "\n", {
-        flag: "wx",
-      });
-    }
-    app.quit();
-  }
+  await smoke?.run(window, reopenDatabase);
 }
 
 async function start() {
@@ -151,9 +177,6 @@ async function start() {
       : {}),
   });
   prepareStorage(storage, app.isPackaged);
-  if (smoke && app.isPackaged) {
-    smokeResultPath = join(storage.session, "otta-smoke.json");
-  }
   app.setPath("userData", storage.profile);
   app.setPath("sessionData", storage.session);
   app.setPath("crashDumps", storage.crashDumps);
@@ -163,18 +186,16 @@ async function start() {
     return;
   }
 
-  if (smoke) smokeData = mkdtempSync(join(storage.session, "otta-business-"));
+  smoke = createSmokeProfile(storage);
   function connect() {
-    database = smokeData
-      ? initializeDatabase(databaseIn(smokeData))
-      : openDesktopDatabase(storage, app.isPackaged);
+    database = smoke?.open() ?? openDesktopDatabase(storage, app.isPackaged);
     handlers = createBusinessHandlers(database);
-    history = createDocumentHistory(database, smokeData ?? storage.root);
+    history = createDocumentHistory(database, smoke?.root ?? storage.root);
   }
-  function reopenForSmoke() {
-    if (!smokeData) throw new Error("Smoke storage is unavailable.");
+  function reopenDatabase() {
     closeDatabase();
     connect();
+    return database;
   }
   connect();
   for (const channel of Object.keys(handlers ?? {}) as (keyof ReturnType<
@@ -189,6 +210,11 @@ async function start() {
         printing?.invalidate();
       return result;
     });
+  }
+  for (const action of onlineLookupActions) {
+    ipcMain.handle(`ot:online-train:${action}`, (event, ...args: unknown[]) =>
+      dispatchOnlineLookup(trusted(event), event.sender.id, action, args),
+    );
   }
   app.on("will-quit", () => {
     try {
@@ -254,7 +280,7 @@ async function start() {
     },
     savePdf: (record, bytes, authorize, signal) =>
       storePortablePdf(
-        smokeData ?? storage.root,
+        smoke?.root ?? storage.root,
         record,
         bytes,
         authorize,
@@ -273,23 +299,18 @@ async function start() {
     );
   }
   ipcMain.handle("otta:health", (event, ...args: unknown[]) => {
-    return handleHealth(
-      trusted(event),
-      args,
-      smokeHealthBlocked
-        ? () => {
-            throw new Error();
-          }
-        : undefined,
-    );
+    return handleHealth(trusted(event), args, () => {
+      smoke?.assertHealthy();
+      return getHealth();
+    });
   });
 
   app.on("activate", () => {
-    void openWindow(rendererSession, reopenForSmoke).catch(showStartupError);
+    void openWindow(rendererSession, reopenDatabase).catch(showStartupError);
   });
   app.on("second-instance", () => {
     if (!mainWindow) {
-      void openWindow(rendererSession, reopenForSmoke).catch(showStartupError);
+      void openWindow(rendererSession, reopenDatabase).catch(showStartupError);
       return;
     }
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -300,7 +321,7 @@ async function start() {
   });
   process.once("SIGINT", () => app.quit());
   process.once("SIGTERM", () => app.quit());
-  await openWindow(rendererSession, reopenForSmoke);
+  await openWindow(rendererSession, reopenDatabase);
 }
 
 void start().catch(showStartupError);

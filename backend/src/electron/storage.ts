@@ -63,6 +63,7 @@ export function prepareStorage(
     const entry = lstatSync(directory);
     if (!entry.isDirectory() || entry.isSymbolicLink())
       throw new Error("Unsafe storage directory.");
+    return entry;
   };
   const createDirectory = (directory: string) => {
     try {
@@ -83,8 +84,21 @@ export function prepareStorage(
     createDirectory(path.dirname(storage.root));
     createDirectory(storage.root);
   }
-  requireDirectory(storage.root);
+  const root = requireDirectory(storage.root);
   const physicalRoot = realpathSync(storage.root);
+  const samePath = (a: string, b: string) =>
+    path === win32 ? a.toLowerCase() === b.toLowerCase() : a === b;
+  if (packaged && path === win32 && !samePath(storage.root, physicalRoot)) {
+    throw new Error("Unsafe storage directory.");
+  }
+  function validateChild(directory: string) {
+    if (
+      requireDirectory(directory).dev !== root.dev ||
+      !samePath(realpathSync(directory), directory)
+    ) {
+      throw new Error("Unsafe storage directory.");
+    }
+  }
   checkWritable(physicalRoot);
   for (const directory of [
     storage.data,
@@ -94,7 +108,7 @@ export function prepareStorage(
   ]) {
     const relative = path.relative(storage.root, directory);
     try {
-      requireDirectory(descendant(physicalRoot, relative, path));
+      validateChild(descendant(physicalRoot, relative, path));
     } catch (error) {
       if (!(
         error instanceof Error &&
@@ -116,6 +130,7 @@ export function prepareStorage(
     for (const segment of relative.split(path.sep)) {
       current = descendant(current, segment, path);
       createDirectory(current);
+      validateChild(current);
     }
     checkWritable(current);
   }

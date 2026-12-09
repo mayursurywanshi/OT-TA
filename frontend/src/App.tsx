@@ -141,6 +141,7 @@ export default function App() {
 
   return (
     <ApplicationLayout
+      wide={screen === "ot.register.duty" && selectedId !== null}
       actions={
         screen !== initialScreen && (
           <NavigationActions back={back} home={() => navigate(initialScreen)} />

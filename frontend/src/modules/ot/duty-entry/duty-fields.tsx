@@ -52,11 +52,15 @@ export const fieldGrid = {
 export function DutyDateSelect({
   label,
   dates,
+  disabled,
+  placeholder,
   value,
   change,
 }: {
   label: string;
   dates: string[];
+  disabled?: boolean;
+  placeholder?: string;
   value: string;
   change: (value: string) => void;
 }) {
@@ -64,7 +68,27 @@ export function DutyDateSelect({
     <TextField
       select
       required
+      disabled={disabled}
+      fullWidth={Boolean(placeholder)}
       label={label}
+      slotProps={
+        placeholder
+          ? {
+              inputLabel: { shrink: true },
+              select: {
+                displayEmpty: true,
+                renderValue: () =>
+                  value ? formatCivilDate(value) : placeholder,
+                sx: {
+                  "& .MuiSelect-select": {
+                    overflow: "visible",
+                    textOverflow: "clip",
+                  },
+                },
+              },
+            }
+          : undefined
+      }
       value={value}
       onChange={(event) => change(event.target.value)}
     >
@@ -85,18 +109,21 @@ export function DutyDateSelect({
 export function CivilDateTime({
   label,
   value,
+  defaultDate = "",
   change,
 }: {
   label: string;
   value: string;
+  defaultDate?: string;
   change: (value: string) => void;
 }) {
   const [date = "", time = ""] = value.split("T");
+  const visibleDate = value ? date : defaultDate;
   return (
     <Box sx={fieldGrid}>
       <DateField
         label={`${label} date`}
-        value={date}
+        value={visibleDate}
         onChange={(date) => change(date || time ? `${date}T${time}` : "")}
       />
       <ClockField
@@ -104,9 +131,7 @@ export function CivilDateTime({
         value={time}
         onChange={(event) =>
           change(
-            `${date}T${event.target.value}` === "T"
-              ? ""
-              : `${date}T${event.target.value}`,
+            event.target.value ? `${visibleDate}T${event.target.value}` : "",
           )
         }
       />
@@ -114,7 +139,12 @@ export function CivilDateTime({
   );
 }
 
-export type LookupOption = { key: string; title: string };
+export type LookupOption = {
+  key: string;
+  title: string;
+  from?: string | null;
+  to?: string | null;
+};
 type LookupSearch = (value: string) => Promise<LookupOption[] | null>;
 
 export function LookupField({
@@ -123,12 +153,22 @@ export function LookupField({
   search,
   change,
   choose,
+  fixed = [],
+  display,
+  compact = false,
+  placeholder,
+  disabled = false,
 }: {
   label: string;
   value: string;
   search: LookupSearch;
   change: (value: string) => void;
   choose: (option: LookupOption) => void;
+  fixed?: LookupOption[];
+  display?: string;
+  compact?: boolean;
+  placeholder?: string;
+  disabled?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<{
@@ -154,7 +194,10 @@ export function LookupField({
     <Stack spacing={0.5}>
       <Autocomplete<LookupOption, false, false, true>
         freeSolo
-        options={options ?? []}
+        disabled={disabled}
+        forcePopupIcon
+        openOnFocus
+        options={[...fixed, ...(options ?? [])]}
         getOptionLabel={(option) =>
           typeof option === "string" ? option : option.key
         }
@@ -162,7 +205,7 @@ export function LookupField({
           typeof option === "string" ? option : option.key
         }
         filterOptions={(items) => items}
-        inputValue={value}
+        inputValue={display ?? value}
         onInputChange={(_, input, reason) => {
           if (reason === "input" || reason === "clear") {
             setQuery(input);
@@ -180,19 +223,46 @@ export function LookupField({
           const { key, ...attributes } = props;
           return (
             <li key={key} {...attributes}>
-              {option.key} · {option.title}
+              {option.key}
+              {option.title ? ` · ${option.title}` : ""}
             </li>
           );
         }}
         renderInput={(params) => (
           <TextField
             {...params}
-            label={label}
-            helperText="Type a code or name to search locally, or enter manually."
+            label={placeholder ? undefined : label}
+            placeholder={placeholder}
+            sx={
+              placeholder
+                ? {
+                    "& .MuiInputBase-input::placeholder": {
+                      opacity: 1,
+                      color: "text.secondary",
+                    },
+                  }
+                : undefined
+            }
+            slotProps={
+              placeholder
+                ? {
+                    ...params.slotProps,
+                    htmlInput: {
+                      ...params.slotProps.htmlInput,
+                      "aria-label": label,
+                    },
+                  }
+                : params.slotProps
+            }
+            helperText={
+              compact
+                ? undefined
+                : "Type a code or name to search locally, or enter manually."
+            }
           />
         )}
       />
-      {term && (
+      {!compact && term && (
         <Typography role="status" variant="caption">
           {options === undefined
             ? "Searching local records…"

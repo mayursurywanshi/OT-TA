@@ -73,15 +73,21 @@ export function ApplicationLayout({
   children,
   actions,
   footer,
+  wide = false,
 }: {
   children: ReactNode;
   actions?: ReactNode;
   footer?: ReactNode;
+  wide?: boolean;
 }) {
   return (
     <>
       <ApplicationHeader actions={actions} />
-      <Container component="main" maxWidth="lg" sx={{ py: { xs: 3, sm: 5 } }}>
+      <Container
+        component="main"
+        maxWidth={wide ? false : "lg"}
+        sx={{ py: { xs: 3, sm: 5 }, ...(wide && { px: { xs: 1, sm: 2 } }) }}
+      >
         {children}
       </Container>
       {footer && (

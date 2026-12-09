@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { setTimeout } from "node:timers/promises";
-import type { BrowserWindow } from "electron";
+import { fileURLToPath } from "node:url";
+import { app, BrowserWindow } from "electron";
 import { appUrl } from "./ipc.js";
 import { getHealth } from "../services/health.js";
 
@@ -15,16 +16,18 @@ export async function runDesktopSmoke(
     process.getActiveResourcesInfo().includes("TCPServerWrap"),
     false,
   );
-  async function waitForPageText(message: string) {
-    for (let attempt = 0; attempt < 60; attempt++) {
-      const matches: unknown = await contents.executeJavaScript(
-        `document.body.innerText.includes(${JSON.stringify(message)})`,
-      );
-      if (matches === true) return;
+  async function waitFor(expression: string, context: string, attempts = 60) {
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      if ((await contents.executeJavaScript(expression)) === true) return;
       await setTimeout(100);
     }
-    throw new Error(
-      "Desktop verification screen did not reach the expected state.",
+    throw new Error(`Desktop verification did not reach ${context}.`);
+  }
+  function waitForPageText(message: string, attempts?: number) {
+    return waitFor(
+      `document.body.innerText.includes(${JSON.stringify(message)})`,
+      message,
+      attempts,
     );
   }
 
@@ -82,9 +85,66 @@ export async function runDesktopSmoke(
   );
   assert.deepEqual(health, getHealth());
   const rendererIsolated: unknown = await contents.executeJavaScript(
-    'typeof require === "undefined" && typeof process === "undefined" && Object.keys(window.otTa).sort().join() === "documents,getHealth,ot,printing,station,train" && ["invoke","send","receive"].every(key => !(key in window.otTa))',
+    'typeof require === "undefined" && typeof process === "undefined" && Object.keys(window.otTa).sort().join() === "documents,getHealth,onlineTrain,ot,printing,station,train" && ["invoke","send","receive"].every(key => !(key in window.otTa))',
   );
   assert.equal(rendererIsolated, true);
+  const onlineTrain: unknown = await contents.executeJavaScript(`(async () => {
+    const train = window.otTa.onlineTrain;
+    return [
+      await train.capability(), await train.credentialStatus(),
+      await train.selectCredential(), await train.clearCredential(),
+      await train.lookup({requestId:"offline-smoke",trainNumber:"00123",originServiceDate:"2026-12-06"}),
+      await train.cancel("offline-smoke"),
+    ];
+  })()`);
+  assert.deepEqual(onlineTrain, [
+    { available: false, configured: false },
+    { configured: false },
+    { configured: false },
+    { configured: false },
+    { kind: "error", code: "disabled" },
+    { cancelled: false },
+  ]);
+
+  const rendererSandboxed = app
+    .getAppMetrics()
+    .find(({ pid }) => pid === contents.getOSProcessId())?.sandboxed;
+  if (process.platform === "win32") assert.equal(rendererSandboxed, true);
+  const csp: unknown =
+    await contents.executeJavaScript(`new Promise(resolve => {
+    const timeout = setTimeout(() => resolve(false), 2000);
+    document.addEventListener("securitypolicyviolation", event => {
+      clearTimeout(timeout);
+      resolve(event.effectiveDirective.startsWith("script-src") &&
+        event.blockedURI === "inline" && !window.ottaSmokeInlineRan);
+    }, { once: true });
+    const script = document.createElement("script");
+    script.textContent = "window.ottaSmokeInlineRan = true";
+    document.head.append(script);
+    script.remove();
+  })`);
+  assert.equal(csp, true);
+  const untrusted = new BrowserWindow({
+    show: false,
+    webPreferences: {
+      preload: fileURLToPath(new URL("./preload.cjs", import.meta.url)),
+      session: contents.session,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  try {
+    await untrusted.loadURL(appUrl);
+    assert.deepEqual(
+      await untrusted.webContents.executeJavaScript(
+        "window.otTa.onlineTrain.capability()",
+      ),
+      { kind: "error", code: "invalid-request" },
+    );
+  } finally {
+    untrusted.destroy();
+  }
 
   const { DatabaseSync } = await import("node:sqlite");
   const database = new DatabaseSync(":memory:");
@@ -104,7 +164,78 @@ export async function runDesktopSmoke(
   }
   assert.equal(typeof sqlite, "string");
   const { runBusinessSmoke } = await import("./ipc/business-smoke.js");
-  const business = await runBusinessSmoke(contents, reopenForSmoke);
+  const business = await runBusinessSmoke(
+    contents,
+    reopenForSmoke,
+    async () => {
+      await clickButton("Open OT");
+      await waitForPageText("OT Dashboard");
+      await clickButton("View Registers");
+      await waitForPageText("Synthetic nine rows");
+      await clickButton("Open Register");
+      await waitForPageText("OT Duty Register");
+      const row =
+        'document.querySelector("table[aria-label=\\"OT duty register\\"] button[aria-label^=\\"Select \\"]")';
+      await waitFor(`Boolean(${row})`, "a saved duty date");
+      await contents.executeJavaScript(`${row}.click()`);
+      await clickButton("Edit Entry");
+      await waitFor(
+        'Boolean(document.querySelector(`tr[aria-label="Editing duty entry"]`))',
+        "inline duty editor",
+      );
+      await clickButton("Cancel");
+      await waitFor(
+        '!document.getElementById("duty-editor-heading")',
+        "inline edit cancellation",
+      );
+
+      const deleteFocused =
+        'document.activeElement?.textContent.trim() === "Delete Entry"';
+      for (const cancel of ["Escape", "Cancel"]) {
+        await clickButton("Delete Entry");
+        await waitForPageText("Delete Duty Entry?");
+        if (cancel === "Escape") {
+          await contents.executeJavaScript(
+            'document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))',
+          );
+        } else await clickButton("Cancel");
+        await waitFor(deleteFocused, `delete focus after ${cancel}`);
+      }
+
+      await clickButton("Print Preview");
+      await waitForPageText("Page 1 of 2");
+      for (const width of [1366, 1092, 910]) {
+        window.setContentSize(width, 760);
+        await waitFor(
+          `window.innerWidth === ${width}`,
+          `${width}px preview viewport`,
+        );
+        await waitFor(
+          `(() => {
+        const label = [...document.querySelectorAll("label")].find(x => x.textContent.trim() === "Go to page");
+        return !!label && label.clientWidth > 0 && label.scrollWidth <= label.clientWidth;
+      })()`,
+          "unclipped page label",
+        );
+      }
+      await clickButton("Next Page");
+      await waitForPageText("Page 2 of 2");
+      await waitFor(
+        `(() => {
+          const page = document.querySelector('[data-print-page="2"]');
+          return !!page && page.textContent.includes("Continue") && page.textContent.includes("95:48");
+        })()`,
+        "continuation row and carry-forward",
+      );
+      await waitFor(
+        `[...document.querySelectorAll("button")].some(x=>x.textContent.trim()==="Save PDF" && !x.disabled)`,
+        "Save PDF enabled",
+        150,
+      );
+      await clickButton("Save PDF");
+      await waitForPageText("Saved PDF:", 300);
+    },
+  );
   const result = {
     business,
     electron: process.versions.electron,
@@ -114,6 +245,10 @@ export async function runDesktopSmoke(
     arch: process.arch,
     health,
     rendererIsolated,
+    rendererSandboxed,
+    onlineDisabled: true,
+    untrustedSenderRejected: true,
+    cspVerified: true,
     retry: "passed",
   };
   console.log(JSON.stringify(result));

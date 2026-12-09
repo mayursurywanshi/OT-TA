@@ -8,7 +8,10 @@ import type { PrintingBridge } from "./ipc/printing.js";
 
 import type { PrintedDocumentsBridge } from "./ipc/printed-documents.js";
 
+import type { OnlineTrainLookupBridge } from "./train/online-lookup.js";
+
 export interface DesktopBridge {
+  onlineTrain: OnlineTrainLookupBridge;
   documents: PrintedDocumentsBridge;
   printing: PrintingBridge;
   getHealth(): Promise<HealthResponse>;

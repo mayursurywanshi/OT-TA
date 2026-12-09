@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import console from "node:console";
 import process from "node:process";
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, normalize, resolve } from "node:path";
 import { extractFile, listPackage, statFile } from "@electron/asar";
+
+import {
+  checkedPaths,
+  compiledFileInventory,
+  discoverStartupImports,
+  exactApplicationAllowlist,
+  verifyStartupInventory,
+} from "./startup-imports.mjs";
 
 const manifest = JSON.parse(readFileSync("package.json", "utf8"));
 const runtimeFiles = new Set([
@@ -37,9 +46,10 @@ const electronSources = [
   "ipc.js",
   "protocol.js",
   "storage.js",
+  "smoke-profile.js",
   "smoke.js",
 ].map((name) => `dist/desktop/backend/src/electron/${name}`);
-const applicationFiles = new Set([
+export const applicationPaths = [
   ...electronSources,
   "dist/desktop/backend/src/electron/printing/preparation.js",
   "dist/desktop/backend/src/electron/printing/native-print.js",
@@ -57,6 +67,8 @@ const applicationFiles = new Set([
   "dist/desktop/backend/src/electron/ipc/ot/duty-entry/duty.ipc.js",
   "dist/desktop/backend/src/electron/ipc/train/train.ipc.js",
   "dist/desktop/backend/src/electron/ipc/train/station.ipc.js",
+  "dist/desktop/backend/src/electron/ipc/train/online-lookup.credential.js",
+  "dist/desktop/backend/src/electron/ipc/train/online-lookup.ipc.js",
   "dist/desktop/backend/src/database/connection.js",
   "dist/desktop/backend/src/database/location.js",
   "dist/desktop/backend/src/database/migrations.js",
@@ -85,16 +97,19 @@ const applicationFiles = new Set([
   "dist/desktop/backend/src/modules/train/station/station.service.js",
   "dist/desktop/backend/src/modules/train/common/lookup.errors.js",
   "dist/desktop/backend/src/modules/train/common/lookup.repository.js",
+  "dist/desktop/backend/src/electron/ipc/train/gateway-client.js",
+  "dist/desktop/backend/src/modules/train/online-lookup/provider.js",
   "dist/desktop/shared/validations/ot/register.js",
   "dist/desktop/shared/validations/ot/duty-entry.js",
   "dist/desktop/shared/validations/train/common.js",
+  "dist/desktop/shared/validations/train/online-lookup.js",
   "dist/desktop/shared/validations/train/station.js",
   "dist/desktop/shared/validations/train/train.js",
   "dist/desktop/backend/src/services/health.js",
   "dist/desktop/shared/constants/application.js",
   "dist/desktop/shared/validations/health.js",
   "dist/frontend/index.html",
-]);
+];
 const isAsset = (name) =>
   /^dist\/frontend\/assets\/[\w-]+\.(js|css)$/.test(name);
 const isDependency = (name) =>
@@ -135,8 +150,52 @@ function readExecutable(file, machines) {
   };
 }
 
-function verifyDirectory(root, portablePayload) {
+export const smokeProfilePath =
+  "dist/desktop/backend/src/electron/smoke-profile.js";
+export const releaseSmokeProfile = "export function createSmokeProfile() {}\n";
+export const smokeOnlyFiles = new Set([
+  "dist/desktop/backend/src/electron/smoke.js",
+  "dist/desktop/backend/src/electron/ipc/business-smoke.js",
+]);
+
+export function verifyStartupConfiguration(root = ".", release = false) {
+  const paths = release
+    ? applicationPaths.filter((file) => !smokeOnlyFiles.has(file))
+    : applicationPaths;
+  const allowed = exactApplicationAllowlist(
+    readFileSync(join(root, "electron-builder.yml"), "utf8"),
+  );
+  const allowlist = release
+    ? new Set([...allowed].filter((file) => !smokeOnlyFiles.has(file)))
+    : allowed;
+  const readInput = (path) =>
+    release && path === smokeProfilePath
+      ? Buffer.from(releaseSmokeProfile)
+      : readFileSync(join(root, path));
+  const startup = discoverStartupImports(
+    compiledFileInventory(root).filter(
+      (file) => !release || !smokeOnlyFiles.has(file),
+    ),
+    (file) => readInput(file).toString("utf8"),
+  );
+  for (const pkg of startup.external)
+    assert.equal(
+      pkg,
+      "zod",
+      `Startup dependency is outside the packaged dependency policy: ${pkg}`,
+    );
+  verifyStartupInventory(startup, allowlist, paths);
+  return { allowlist, startup, paths, readInput };
+}
+
+function verifyDirectory(
+  root,
+  portablePayload,
+  { allowlist, startup, paths, readInput },
+) {
+  const expectedApplicationFiles = new Set(paths);
   const files = fileList(root);
+  checkedPaths(files, "package inventory");
   assert.ok(
     files.some((name) => /^locales\/[a-z0-9-]+\.pak$/i.test(name)),
     "Missing Electron locales.",
@@ -172,9 +231,14 @@ function verifyDirectory(root, portablePayload) {
 
   const archive = join(root, "resources", "app.asar");
   const archiveFile = (name) => extractFile(archive, normalize(name), false);
+  const names = checkedPaths(
+    listPackage(archive).map((path) =>
+      path.replace(/^[/\\]/, "").replaceAll("\\", "/"),
+    ),
+    "ASAR inventory",
+  );
   const entries = new Set();
-  for (const path of listPackage(archive)) {
-    const name = path.replace(/^[/\\]/, "").replaceAll("\\", "/");
+  for (const name of names) {
     const entry = statFile(archive, normalize(name), false);
     if ("files" in entry) continue;
     assert.ok(
@@ -183,7 +247,7 @@ function verifyDirectory(root, portablePayload) {
     );
     assert.ok(
       name === "package.json" ||
-        applicationFiles.has(name) ||
+        expectedApplicationFiles.has(name) ||
         isAsset(name) ||
         isDependency(name),
       "Unexpected file in ASAR.",
@@ -191,7 +255,7 @@ function verifyDirectory(root, portablePayload) {
     entries.add(name);
     if (name === "package.json") continue;
     const packaged = archiveFile(name);
-    const source = readFileSync(name);
+    const source = readInput(name);
     if (name === "node_modules/zod/package.json") {
       const expected = JSON.parse(source.toString("utf8"));
       for (const key of ["keywords", "bugs", "scripts"]) delete expected[key];
@@ -204,12 +268,23 @@ function verifyDirectory(root, portablePayload) {
     }
   }
   for (const required of [
-    ...applicationFiles,
+    ...expectedApplicationFiles,
     "node_modules/zod/package.json",
     "node_modules/zod/index.js",
   ]) {
     assert.ok(entries.has(required), `Missing required ASAR file: ${required}`);
   }
+
+  const packagedStartup = discoverStartupImports(
+    [...entries].filter((name) => name.startsWith("dist/desktop/")),
+    (name) => archiveFile(name).toString("utf8"),
+  );
+  verifyStartupInventory(packagedStartup, allowlist, paths);
+  assert.deepEqual(
+    packagedStartup,
+    startup,
+    "Packaged startup imports differ from the verified build",
+  );
 
   const html = archiveFile("dist/frontend/index.html").toString("utf8");
   const assets = [...html.matchAll(/(?:src|href)="(\/assets\/[\w.-]+)"/g)];
@@ -250,16 +325,26 @@ function verifyDirectory(root, portablePayload) {
   );
 }
 
-const root = resolve(process.argv[2] ?? "packaging-output/win-unpacked");
-const portablePayload = process.argv[3] === "--portable-payload";
-verifyDirectory(root, portablePayload);
-if (process.argv[3] && !portablePayload) {
-  const launcher = resolve(process.argv[3]);
-  assert.equal(dirname(launcher), resolve("packaging-output/portable"));
-  console.log(
-    JSON.stringify({
-      portableLauncher: launcher,
-      ...readExecutable(launcher, [0x14c, 0x8664]),
-    }),
-  );
+if (import.meta.main) {
+  const flags = process.argv.slice(2);
+  const release = flags.includes("--release");
+  const [target, alternate] = flags.filter((flag) => flag !== "--release");
+  const configuration = verifyStartupConfiguration(".", release);
+  if (target === "--startup-only") {
+    console.log(JSON.stringify(configuration.startup, null, 2));
+  } else {
+    const root = resolve(target ?? "packaging-output/win-unpacked");
+    const portablePayload = alternate === "--portable-payload";
+    verifyDirectory(root, portablePayload, configuration);
+    if (alternate && !portablePayload) {
+      const launcher = resolve(alternate);
+      assert.equal(dirname(launcher), resolve("packaging-output/portable"));
+      console.log(
+        JSON.stringify({
+          portableLauncher: launcher,
+          ...readExecutable(launcher, [0x14c, 0x8664]),
+        }),
+      );
+    }
+  }
 }

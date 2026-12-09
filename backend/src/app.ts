@@ -1,6 +1,6 @@
 import type { ZodType } from "zod";
 import type { DatabaseSync } from "node:sqlite";
-import Fastify, { LogController } from "fastify";
+import Fastify, { LogController, type FastifyServerFactory } from "fastify";
 import type { Environment } from "./config/environment.js";
 import { registerHealthRoute } from "./routes/health.js";
 
@@ -19,9 +19,11 @@ import { createTrainService } from "./modules/train/train/train.service.js";
 export function createApp(
   config: Environment,
   database?: { connection: DatabaseSync; owned?: boolean },
+  serverFactory?: FastifyServerFactory,
 ) {
   const server = Fastify({
     logger: config.NODE_ENV !== "test",
+    ...(serverFactory && { serverFactory }),
     logController: new LogController({ disableRequestLogging: true }),
   });
 

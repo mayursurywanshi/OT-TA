@@ -397,19 +397,7 @@ describe("unified register calculation", () => {
     expect(invalidMinutes.issues[0]?.detail.code).toBe("INVALID_ROW_MINUTES");
   });
 
-  it("reports arrival-date conflict, Maintenance discrepancy and ambiguous In Route", () => {
-    const timing = train(1, 1, "22:00", "23:55", "00:05", 2);
-    const ambiguous = {
-      ...timing,
-      timings: { ...timing.timings, scheduledArrivalAt: at(1, "23:55") },
-    };
-    expect(
-      calculateRegister({
-        register,
-        entries: [ambiguous],
-        rows: [],
-      }).issues.map((i) => i.detail.code),
-    ).toContain("ARRIVAL_DATE_MISMATCH");
+  it("reports Maintenance discrepancy and ambiguous In Route", () => {
     expect(
       calculateRegister({
         register,

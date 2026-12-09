@@ -9,6 +9,7 @@ import {
   TableRow,
   Typography,
 } from "@mui/material";
+import { Fragment } from "react";
 import { colors } from "../../../styles/colors.js";
 import {
   formatCivilDate,
@@ -35,6 +36,74 @@ export const headings = [
   "Home station rest",
   "Periodic rests (Actual hours and night in Bed to be indicated)",
 ] as const;
+
+// These widths apply only to the scrolling register, never to the printed form.
+const screenWidths = [
+  144, 175, 111, 111, 106, 106, 94, 94, 116, 116, 123, 101, 101, 158,
+];
+const screenWidth = screenWidths.reduce((total, width) => total + width, 0);
+
+function screenDutyCells(
+  entry: Entry,
+  row: Entry["rows"][number],
+  index: number,
+) {
+  const label = specialDutyLabel(entry, row);
+  const values = rowValues(entry, row, index, false, false);
+  if (!label)
+    return values.map((value, column) => (
+      <TableCell key={headings[column + 1]}>{value}</TableCell>
+    ));
+
+  const applicable = values
+    .slice(1, 7)
+    .findIndex((value) => value && value !== "—");
+  const lineCells = applicable === -1 ? 6 : applicable;
+  return values.map((value, column) => (
+    <TableCell key={headings[column + 1]}>
+      {column <= lineCells ? (
+        <Box
+          component="span"
+          sx={{
+            display: "grid",
+            gridTemplateColumns:
+              column === 0
+                ? "minmax(6px, 1fr) max-content minmax(6px, 1fr)"
+                : "1fr auto 1fr",
+            alignItems: "center",
+            mx: "-8px",
+            columnGap: value || column === 0 ? 0.5 : 0,
+            "&::before, &::after": {
+              content: '""',
+              borderTop: "1px solid",
+              borderColor: colors.controlBorder,
+            },
+          }}
+        >
+          <Box
+            component="span"
+            sx={{ whiteSpace: "nowrap", fontWeight: column === 0 ? 700 : 400 }}
+          >
+            {column === 0 ? (
+              <>
+                {label}
+                {value && (
+                  <Box component="span" sx={{ ml: 0.5 }}>
+                    {value}
+                  </Box>
+                )}
+              </>
+            ) : (
+              value
+            )}
+          </Box>
+        </Box>
+      ) : (
+        value
+      )}
+    </TableCell>
+  ));
+}
 
 export type DutySelection = { entryId: number; rowId?: number };
 
@@ -314,17 +383,9 @@ export function rowValues(
         {formatDuration(progressiveMinutes)}
       </span>
     ),
-    formatDuration(row.rest.outStationMinutes),
-    formatDuration(row.rest.homeStationMinutes),
-    [
-      formatDuration(row.rest.periodicMinutes),
-      row.rest.nightInBed == null
-        ? ""
-        : `Night in Bed: ${row.rest.nightInBed ? "Yes" : "No"}`,
-      row.rest.periodicNote,
-    ]
-      .filter(Boolean)
-      .join(" · "),
+    null,
+    null,
+    null,
   ];
 }
 
@@ -332,18 +393,93 @@ export function DutyTable({
   entries,
   selection,
   select,
+  draft,
+  blankRow,
 }: {
   entries: Entry[];
   selection?: DutySelection;
   select?: (target: DutySelection) => void;
+  draft?: {
+    entryId?: number;
+    rowId?: number;
+    slot?: number;
+    content: React.ReactNode;
+  };
+  blankRow?: (slot: number) => React.ReactNode;
 }) {
   const paper = !select;
   const rows = orderedDutyRows(entries);
+  const pageRows = 13;
+  const blanks = blankRow ? pageRows - (rows.length % pageRows) : 0;
+
+  function columnHeadings() {
+    return (
+      <>
+        <TableRow>
+          {headings.map((heading, index) => (
+            <TableCell
+              key={heading}
+              component="th"
+              scope="col"
+              aria-label={
+                !paper && (index === 2 || index === 3) ? heading : undefined
+              }
+              sx={
+                !paper && (index === 2 || index === 3)
+                  ? {
+                      position: "relative",
+                      pt: 3.5,
+                      borderRightColor: index === 2 ? "inherit" : undefined,
+                    }
+                  : undefined
+              }
+            >
+              {paper && index ? `${index}. ` : ""}
+              {!paper && index === 2 && (
+                <Box
+                  component="span"
+                  aria-hidden="true"
+                  sx={{
+                    display: "block",
+                    position: "absolute",
+                    inset: "0 auto auto 0",
+                    zIndex: 1,
+                    width: "calc(200% + 1px)",
+                    bgcolor: "primary.light",
+                    borderBottom: "1px solid",
+                  }}
+                >
+                  Station
+                </Box>
+              )}
+              {!paper && (index === 2 || index === 3)
+                ? index === 2
+                  ? "From"
+                  : "To"
+                : heading}
+            </TableCell>
+          ))}
+        </TableRow>
+        {!paper && (
+          <TableRow aria-hidden="true">
+            {headings.map((heading, index) => (
+              <Box component="th" key={heading}>
+                {index || ""}
+              </Box>
+            ))}
+          </TableRow>
+        )}
+      </>
+    );
+  }
+
+  function pageHeading(index: number) {
+    return blankRow && index > 0 && index % pageRows === 0
+      ? columnHeadings()
+      : null;
+  }
   return (
     <>
-      {!paper && !rows.length && (
-        <Typography>No duty rows have been recorded.</Typography>
-      )}
       <TableContainer
         tabIndex={paper ? undefined : 0}
         role={paper ? undefined : "region"}
@@ -354,24 +490,43 @@ export function DutyTable({
           size="small"
           aria-label="OT duty register"
           sx={{
-            minWidth: paper ? 0 : 1900,
-            ...(paper && { tableLayout: "fixed" }),
+            minWidth: paper ? 0 : screenWidth,
+            tableLayout: "fixed",
             borderCollapse: "collapse",
             border: `1px solid ${colors.controlBorder}`,
             "& th, & td": {
               border: `1px solid ${colors.controlBorder}`,
-              minWidth: paper ? 0 : 100,
+              minWidth: 0,
               textAlign: "center",
               verticalAlign: "middle",
-              padding: paper ? "3px 2px" : "6px 8px",
+              padding: paper ? "3px 2px" : "8px 10px",
+              ...(!paper && {
+                fontSize: "1rem",
+                borderColor: "text.secondary",
+              }),
               ...(paper && { fontSize: "10px", lineHeight: 1.3 }),
               color: "text.primary",
               fontVariantNumeric: "tabular-nums",
               overflowWrap: "anywhere",
             },
-            "& thead th": { bgcolor: "primary.light" },
+            "& thead th, & tbody th[scope=col]": { bgcolor: "primary.light" },
             "& tbody th, & tbody td": { bgcolor: "background.paper" },
             ...(!paper && {
+              "& th[scope=col]": {
+                overflowWrap: "normal",
+                wordBreak: "normal",
+                hyphens: "none",
+              },
+              "& tr:not(.duty-editor-actions) > :nth-child(1), & tr > :nth-child(2)":
+                {
+                  position: "sticky",
+                  zIndex: 2,
+                  boxShadow: "1px 0 0",
+                  color: "text.primary",
+                },
+              "& tr:not(.duty-editor-actions) > :nth-child(1)": { left: 0 },
+              "& tr > :nth-child(2)": { left: screenWidths[0] },
+              "& thead tr > :nth-child(-n+2)": { zIndex: 3 },
               "& tbody tr:hover > *": { bgcolor: "background.default" },
             }),
             "& tbody tr.Mui-selected > *, & tbody tr.Mui-selected:hover > *": {
@@ -383,61 +538,85 @@ export function DutyTable({
                   "& thead th:nth-of-type(2)": { width: "12%" },
                   "& thead th:last-of-type": { width: "10%" },
                 }
-              : { "& tr > :nth-of-type(2)": { minWidth: 192 } }),
+              : {}),
           }}
         >
-          <TableHead>
-            <TableRow>
-              {headings.map((heading, index) => (
-                <TableCell key={heading} scope="col">
-                  {index ? `${index}. ` : ""}
-                  {heading}
-                </TableCell>
+          {!paper && (
+            <colgroup>
+              {screenWidths.map((width, index) => (
+                <col key={headings[index]} style={{ width }} />
               ))}
-            </TableRow>
-          </TableHead>
+            </colgroup>
+          )}
+          <TableHead>{columnHeadings()}</TableHead>
           <TableBody>
-            {rows.map(({ entry, row, index }) => {
+            {rows.map(({ entry, row, index }, tableIndex) => {
+              if (row.id === draft?.rowId)
+                return (
+                  <Fragment key={row.id}>
+                    {pageHeading(tableIndex)}
+                    {draft.content}
+                  </Fragment>
+                );
+              if (entry.id === draft?.entryId) return null;
               const selected =
                 selection?.entryId === entry.id && selection.rowId === row.id;
               return (
-                <TableRow
-                  key={row.id}
-                  selected={selected}
-                  onClick={
-                    select
-                      ? () => select({ entryId: entry.id, rowId: row.id })
-                      : undefined
-                  }
-                  sx={paper ? undefined : { cursor: "pointer" }}
-                >
-                  <TableCell component="th" scope="row">
-                    {select ? (
-                      <Button
-                        aria-pressed={selected}
-                        aria-label={`Select ${formatCivilDate(row.dutyDate)}, entry ${entry.id}, row ${row.id}`}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          select({ entryId: entry.id, rowId: row.id });
-                        }}
-                        sx={{ whiteSpace: "nowrap", px: 0.5, minHeight: 36 }}
-                      >
-                        {formatCivilDate(row.dutyDate)}
-                      </Button>
-                    ) : (
-                      formatCivilDate(row.dutyDate)
-                    )}
-                  </TableCell>
-                  {rowValues(entry, row, index, paper).map((value, cell) => (
-                    <TableCell key={headings[cell + 1]}>{value}</TableCell>
-                  ))}
-                </TableRow>
+                <Fragment key={row.id}>
+                  {pageHeading(tableIndex)}
+                  <TableRow
+                    selected={selected}
+                    onClick={
+                      select
+                        ? () => select({ entryId: entry.id, rowId: row.id })
+                        : undefined
+                    }
+                    sx={paper ? undefined : { cursor: "pointer" }}
+                  >
+                    <TableCell component="th" scope="row">
+                      {select ? (
+                        <Button
+                          aria-pressed={selected}
+                          aria-label={`Select ${formatCivilDate(row.dutyDate)}, entry ${entry.id}, row ${row.id}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            select({ entryId: entry.id, rowId: row.id });
+                          }}
+                          sx={{ whiteSpace: "nowrap", px: 0.5, minHeight: 44 }}
+                        >
+                          {formatCivilDate(row.dutyDate)}
+                        </Button>
+                      ) : (
+                        formatCivilDate(row.dutyDate)
+                      )}
+                    </TableCell>
+                    {paper
+                      ? rowValues(entry, row, index, true).map(
+                          (value, cell) => (
+                            <TableCell key={headings[cell + 1]}>
+                              {value}
+                            </TableCell>
+                          ),
+                        )
+                      : screenDutyCells(entry, row, index)}
+                  </TableRow>
+                </Fragment>
               );
             })}
+            {draft &&
+              draft.slot === undefined &&
+              !rows.some(({ row }) => row.id === draft.rowId) &&
+              draft.content}
+            {Array.from({ length: blanks }, (_, slot) => (
+              <Fragment key={`blank-${slot}`}>
+                {pageHeading(rows.length + slot)}
+                {draft?.slot === slot ? draft.content : blankRow?.(slot)}
+              </Fragment>
+            ))}
           </TableBody>
         </Table>
       </TableContainer>
-      {paper && !rows.length && (
+      {!rows.length && !draft && !blankRow && (
         <Typography>No duty rows have been recorded.</Typography>
       )}
       {select &&

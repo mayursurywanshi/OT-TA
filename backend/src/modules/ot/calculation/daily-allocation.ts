@@ -10,6 +10,7 @@ import {
   isCivilDate,
   isCivilDateTime,
   nextMidnight,
+  signedCivilMinutes,
   toCivilMinutes,
 } from "./civil-time.js";
 import {
@@ -17,6 +18,8 @@ import {
   type DutyDurationInput,
   type DutyDurationResult,
 } from "./duty-duration.js";
+
+import { arrivalToleranceMinutes } from "./journey-timings.js";
 
 type ExistingRow = Readonly<Omit<CalendarDutyRow, "overrides" | "rest">> & {
   readonly overrides: Readonly<CalendarDutyRow["overrides"]>;
@@ -43,6 +46,7 @@ export interface DailyAllocationInput extends DutyDurationInput {
   readonly toStation: Readonly<StationDetails>;
   readonly recordedDepartureAt: CivilDateTime | null;
   readonly recordedArrivalAt: CivilDateTime | null;
+  readonly scheduledArrivalAt?: CivilDateTime | null;
   readonly actualArrivalAt: CivilDateTime | null;
   readonly registerPeriod: Readonly<{
     id: number;
@@ -254,13 +258,43 @@ export function allocateDailyDuty(
   const actualArrivalDate = dateOf(input.actualArrivalAt);
   const signOnDate = dateOf(input.effectiveSignOnAt);
   const signOffDate = dateOf(input.effectiveSignOffAt);
-  const arrivalMismatch =
+  const arrivalsOnDifferentDates =
     arrivalDate !== null &&
     actualArrivalDate !== null &&
     arrivalDate !== actualArrivalDate;
-  for (const date of [departureDate, arrivalDate, signOnDate, signOffDate]) {
+  // Only a validated scheduled arrival retained by the tolerance rule can
+  // project its recorded timestamp on a different, actual event date.
+  const arrivalDelay = signedCivilMinutes(
+    input.actualArrivalAt,
+    input.recordedArrivalAt,
+  );
+  const actualInterval = signedCivilMinutes(
+    input.actualArrivalAt,
+    input.recordedDepartureAt,
+  );
+  const recordedInterval = signedCivilMinutes(
+    input.recordedArrivalAt,
+    input.recordedDepartureAt,
+  );
+  const retainedSchedule =
+    arrivalsOnDifferentDates &&
+    input.scheduledArrivalAt === input.recordedArrivalAt &&
+    arrivalDelay !== null &&
+    arrivalDelay <= arrivalToleranceMinutes &&
+    (actualInterval === null || actualInterval >= 0) &&
+    (recordedInterval === null || recordedInterval >= 0);
+  const arrivalMismatch = arrivalsOnDifferentDates && !retainedSchedule;
+  const arrivalEventDate = retainedSchedule ? actualArrivalDate : arrivalDate;
+  for (const date of [
+    departureDate,
+    arrivalEventDate,
+    signOnDate,
+    signOffDate,
+  ]) {
     if (date !== null) dateSet.add(date);
   }
+  if (retainedSchedule && (arrivalDate < from || arrivalDate > to))
+    dateSet.add(arrivalDate);
   if (arrivalMismatch) {
     dateSet.add(actualArrivalDate);
     issues.push({
@@ -340,9 +374,9 @@ export function allocateDailyDuty(
       representation:
         minutes === 1440 &&
         departureDate !== null &&
-        arrivalDate !== null &&
+        arrivalEventDate !== null &&
         departureDate < date &&
-        date < arrivalDate
+        date < arrivalEventDate
           ? "in-route"
           : "train-duty",
       trainNumber: cell(input.trainNumber),
@@ -354,9 +388,9 @@ export function allocateDailyDuty(
       toStation: arrivalCellUnresolved
         ? { state: "unresolved", value: null }
         : eventCell(
-            arrivalDate === null ? null : toStation,
+            arrivalEventDate === null ? null : toStation,
             date,
-            arrivalDate ?? signOffDate,
+            arrivalEventDate ?? signOffDate,
           ),
       departure: eventCell(
         input.recordedDepartureAt,
@@ -365,7 +399,11 @@ export function allocateDailyDuty(
       ),
       arrival: arrivalCellUnresolved
         ? { state: "unresolved", value: null }
-        : eventCell(input.recordedArrivalAt, date, arrivalDate ?? signOffDate),
+        : eventCell(
+            input.recordedArrivalAt,
+            date,
+            arrivalEventDate ?? signOffDate,
+          ),
       signOn: eventCell(
         input.effectiveSignOnAt,
         date,
@@ -374,7 +412,7 @@ export function allocateDailyDuty(
       signOff: eventCell(
         input.effectiveSignOffAt,
         date,
-        signOffDate ?? arrivalDate,
+        signOffDate ?? arrivalEventDate,
       ),
       existingRow: matched.get(date) ?? null,
     };

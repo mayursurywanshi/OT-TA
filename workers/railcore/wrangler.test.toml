@@ -1,0 +1,18 @@
+name = "otta-railcore-test"
+main = "test-entry.ts"
+compatibility_date = "2026-12-09"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+
+[vars]
+OTTA_LOOKUP_APPROVED = "1"
+RAILCORE_API_KEY = "synthetic_provider_credential"
+
+[[ratelimits]]
+name = "LOOKUP_LIMIT"
+namespace_id = "1002"
+simple = { limit = 6, period = 60 }
+
+[observability]
+enabled = false

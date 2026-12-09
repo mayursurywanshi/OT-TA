@@ -272,6 +272,7 @@ export function PrintPreviewPage({
             select
             size="small"
             label="Go to page"
+            sx={{ minWidth: 120 }}
             value={shownPage}
             onChange={(event) => goToPage(Number(event.target.value))}
           >

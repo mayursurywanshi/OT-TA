@@ -358,7 +358,7 @@ it("reorders occupied same-day positions without changing row identity or checkp
   });
 });
 
-it("distinguishes unresolved In Route, maintenance discrepancies and arrival-date conflicts", () => {
+it("distinguishes unresolved In Route, maintenance discrepancies and out-of-period arrivals", () => {
   isolated((_db, duties, register) => {
     const conflict = (input: CreateDuty, code: string) =>
       expect(() => duties.create(register, input)).toThrow(
@@ -399,8 +399,8 @@ it("distinguishes unresolved In Route, maintenance discrepancies and arrival-dat
       "MAINTENANCE_SIGNING_DISCREPANCY",
     );
     conflict(
-      { ...train(3, "16:00", "23:55"), actualArrivalAt: at(4, "00:10") },
-      "ARRIVAL_DATE_MISMATCH",
+      { ...train(14, "16:00", "23:55"), actualArrivalAt: at(15, "00:10") },
+      "OUT_OF_PERIOD_DUTY",
     );
     expect(duties.list(register, {}).items).toHaveLength(1);
   });

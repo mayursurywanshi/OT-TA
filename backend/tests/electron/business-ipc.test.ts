@@ -289,3 +289,86 @@ describe("isolated desktop database lifecycle", () => {
     },
   );
 });
+
+it("runs the offline smoke fixture against real isolated SQLite business handlers", async () => {
+  const { runBusinessSmoke } =
+    await import("../../src/electron/ipc/business-smoke.js");
+  const directory = mkdtempSync(join(tmpdir(), "otta-release-fixture-"));
+  const filename = join(directory, "test.db");
+  let db = initializeDatabase(filename);
+  let handlers = createBusinessHandlers(db);
+  let printedRegister: number | undefined;
+  let reopens = 0;
+  const contents = {
+    async executeJavaScript(expression: string) {
+      const match = /^window\.otTa\.([\w.]+)\(\.\.\.(.*)\)$/.exec(expression);
+      if (!match) throw new Error("Unexpected smoke expression");
+      const method = match[1]!;
+      if (method === "documents.list")
+        return {
+          ok: true,
+          data: {
+            items: [
+              {
+                id: 1,
+                registerId: printedRegister,
+                pages: 2,
+                integrity: "verified",
+              },
+            ],
+          },
+        };
+      if (method === "documents.verify")
+        return { ok: true, data: { integrity: "verified" } };
+      const channel = method.replace("dutyEntry", "duty").replaceAll(".", ":");
+      return dispatchBusiness(
+        true,
+        handlers,
+        channel as keyof typeof handlers,
+        JSON.parse(match[2]!),
+      );
+    },
+  } as Parameters<typeof runBusinessSmoke>[0];
+  try {
+    const result = await runBusinessSmoke(
+      contents,
+      () => {
+        db.close();
+        db = initializeDatabase(filename);
+        handlers = createBusinessHandlers(db);
+        expect(databaseHealth(db).version).toBe(3);
+        expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+        reopens++;
+      },
+      async (register) => {
+        printedRegister = register;
+        const rows = dispatchBusiness(true, handlers, "ot:duty:list", [
+          register,
+          {},
+        ]);
+        expect(rows).toMatchObject({ ok: true });
+        if (!rows.ok) throw new Error("Expected synthetic rows");
+        const items = rows.data as {
+          items: Array<{
+            rows: Array<{
+              calculation: { effectiveProgressiveMinutes: number };
+            }>;
+          }>;
+        };
+        const physical = items.items.flatMap((item) => item.rows);
+        expect(physical).toHaveLength(14);
+        expect(physical[12]?.calculation.effectiveProgressiveMinutes).toBe(
+          5748,
+        );
+      },
+    );
+    expect(result.release).toMatchObject({
+      boundaryMinutes: [235, 251, 245, 2288],
+      nineRows: [3812, 3828],
+    });
+    expect(reopens).toBe(3);
+  } finally {
+    db.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

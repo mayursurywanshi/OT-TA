@@ -237,7 +237,7 @@ describe("print pagination", () => {
     });
     expect(
       paper([...entries, journey]).split('data-print-page="2"')[1],
-    ).toContain("Synthetic arrival rest");
+    ).not.toContain("Synthetic arrival rest");
   });
 });
 
@@ -445,7 +445,7 @@ describe("read-only print preview", () => {
     expect(markup).toContain("otta-print-duty-label");
     expect(markup).toContain("In Route");
     expect(markup).toContain(">00:00</span>");
-    expect(markup).toContain("27:30");
+    expect(markup).not.toContain("27:30");
     expect(markup).toContain(">22:00</time>");
     expect(markup).toContain("02/12/2026 06:30");
     expect(body).not.toMatch(

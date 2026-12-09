@@ -11,9 +11,12 @@ import {
   SuccessNotice,
 } from "../../../components/common/feedback.js";
 import { PageHeading } from "../../../components/common/page-heading.js";
-import { DailyDutyDialog } from "../duty-entry/daily-duty-dialog.js";
 import { dutyApi } from "../duty-entry/duty-api.js";
-import { DutyEntryDialog } from "../duty-entry/duty-entry-dialog.js";
+import {
+  BlankDutyRow,
+  DutyEntryEditor,
+  type BlankDutySeed,
+} from "../duty-entry/duty-entry-dialog.js";
 import {
   dateOptions,
   dutyBelongsToRegister,
@@ -23,7 +26,8 @@ import type { Entry } from "../duty-entry/duty-form-data.js";
 import { DutyTable, validDutySelection } from "../duty-entry/duty-table.js";
 import type { DutySelection } from "../duty-entry/duty-table.js";
 import { RegisterEditDialog } from "./register-edit-dialog.js";
-import { EditRegisterDetails, RegisterDetails } from "./register-details.js";
+import { RegisterPaperHeading } from "./register-paper-heading.js";
+import { EditRegisterDetails } from "./register-details.js";
 import {
   createRegisterReadGate,
   useRegisterMutation,
@@ -31,8 +35,9 @@ import {
 import { registerApi } from "./register-api.js";
 
 type Editor =
-  | { kind: "header" | "add" | "advanced-add" }
-  | { kind: "edit" | "advanced" | "delete"; entry: Entry; rowId?: number }
+  | { kind: "header" }
+  | { kind: "add"; slot: number; seed: BlankDutySeed }
+  | { kind: "edit" | "delete"; entry: Entry }
   | { kind: "reorder"; entryId: number; rowId: number; order: number };
 
 function DeleteDutyDialog({
@@ -40,13 +45,16 @@ function DeleteDutyDialog({
   close,
   deleted,
   reconcile,
+  cancelled,
 }: {
   entry: Entry;
   close: () => void;
   deleted: () => void;
   reconcile: () => void;
+  cancelled: () => void;
 }) {
   const [confirmed, setConfirmed] = useState(false);
+  const [open, setOpen] = useState(true);
   const mutation = useRegisterMutation(true);
   function submit() {
     setConfirmed(true);
@@ -73,13 +81,14 @@ function DeleteDutyDialog({
     );
   return (
     <ConfirmationDialog
-      open
+      open={open}
       title="Delete Duty Entry?"
       message={`Delete ${dutyLabels[entry.type]} on ${formatCivilDate(entry.dutyDate)}, entry ${entry.id}? Its associated rows will also be deleted.`}
       confirmLabel="Delete Duty Entry"
       destructive
-      onCancel={close}
+      onCancel={() => setOpen(false)}
       onConfirm={submit}
+      onExited={cancelled}
     />
   );
 }
@@ -159,6 +168,7 @@ function RegisterSession({
   const [editor, setEditor] = useState<Editor>();
   const [opening, setOpening] = useState(false);
   const lookupLock = useRef(false);
+  const deleteTrigger = useRef<HTMLButtonElement>(null);
   const mounted = useRef(false);
   const [readGate] = useState(createRegisterReadGate);
 
@@ -274,10 +284,7 @@ function RegisterSession({
     });
   }
 
-  async function openSelected(
-    kind: "edit" | "advanced" | "delete",
-    rowOnly = false,
-  ) {
+  async function openSelected(kind: "edit" | "delete") {
     if (!selected || lookupLock.current || editor || loading || readFailed)
       return;
     lookupLock.current = true;
@@ -287,13 +294,11 @@ function RegisterSession({
     if (!mounted.current) return;
     lookupLock.current = false;
     setOpening(false);
-    const rowId = rowOnly ? currentSelection?.rowId : undefined;
     if (
       !result.ok ||
       result.data.id !== selected.id ||
       validId === null ||
-      !dutyBelongsToRegister(result.data, validId) ||
-      (rowOnly && !result.data.rows.some((row) => row.id === rowId))
+      !dutyBelongsToRegister(result.data, validId)
     ) {
       setError(
         "The selected entry or row is no longer available in this register. Refresh and select again.",
@@ -301,13 +306,15 @@ function RegisterSession({
       return;
     }
     setEditor({
-      kind: kind === "edit" && result.data.type === "OTHER" ? "advanced" : kind,
+      kind,
       entry: result.data,
-      rowId,
     });
     setNotice("");
   }
 
+  const inline = editor?.kind === "add" || editor?.kind === "edit";
+  const registerGrid = useRef<HTMLDivElement>(null);
+  const editTrigger = useRef<HTMLButtonElement>(null);
   const dates = register
     ? dateOptions(register.period.from, register.period.to)
     : [];
@@ -315,7 +322,7 @@ function RegisterSession({
     <Stack spacing={2.5} sx={{ minWidth: 0 }}>
       <PageHeading
         title="OT Duty Register"
-        description="View the register and record duty entries explicitly."
+        description="Choose a date or train in a blank row to record a duty."
       />
       {validId === null && (
         <>
@@ -357,35 +364,26 @@ function RegisterSession({
         ))}
       {!loading && !readFailed && register && entries && (
         <>
-          <RegisterDetails record={register} />
           <Stack
             direction="row"
             spacing={1}
             useFlexGap
-            sx={{ flexWrap: "wrap" }}
+            sx={{
+              flexWrap: "wrap",
+              "& .MuiButton-root": { minHeight: 44, fontSize: "1rem" },
+            }}
           >
             <Button
-              variant="contained"
-              disabled={!dates.length || opening}
-              onClick={() => {
-                setNotice("");
-                setEditor({ kind: "add" });
-              }}
+              ref={editTrigger}
+              variant="outlined"
+              disabled={!selected || opening || Boolean(editor)}
+              onClick={() => void openSelected("edit")}
             >
-              Add Duty Entry
-            </Button>
-            <Button
-              disabled={!dates.length || opening}
-              onClick={() => {
-                setNotice("");
-                setEditor({ kind: "advanced-add" });
-              }}
-            >
-              Advanced Add Duty Entry
+              Edit Entry
             </Button>
             <Button
               variant="outlined"
-              disabled={opening}
+              disabled={opening || Boolean(editor)}
               onClick={() => {
                 setNotice("");
                 setEditor({ kind: "header" });
@@ -394,34 +392,15 @@ function RegisterSession({
               Edit Register Details
             </Button>
             <Button
-              disabled={!selected || opening}
-              onClick={() => void openSelected("edit")}
-            >
-              Edit Selected Entry
-            </Button>
-            <Button
-              disabled={!selected || opening}
-              onClick={() => void openSelected("advanced")}
-            >
-              Advanced Edit Selected Entry
-            </Button>
-            <Button
-              disabled={
-                !selected || opening || currentSelection?.rowId === undefined
-              }
-              onClick={() => void openSelected("advanced", true)}
-            >
-              Edit Selected Row
-            </Button>
-            <Button
               color="error"
-              disabled={!selected || opening}
+              ref={deleteTrigger}
+              disabled={!selected || opening || Boolean(editor)}
               onClick={() => void openSelected("delete")}
             >
-              Delete Selected Entry
+              Delete Entry
             </Button>
             <Button
-              disabled={opening || position <= 0}
+              disabled={opening || Boolean(editor) || position <= 0}
               onClick={() => openMove(-1)}
             >
               Move Selected Row Earlier
@@ -435,7 +414,7 @@ function RegisterSession({
               Move Selected Row Later
             </Button>
             <Button
-              disabled={opening}
+              disabled={opening || Boolean(editor)}
               onClick={() => {
                 setRefreshReason("read");
                 setNotice("");
@@ -444,29 +423,80 @@ function RegisterSession({
             >
               Refresh register
             </Button>
-            <Button disabled={opening} onClick={preview}>
+            <Button disabled={opening || Boolean(editor)} onClick={preview}>
               Print Preview
             </Button>
           </Stack>
           {opening && <LoadingState message="Loading the selected entry…" />}
-          <Typography variant="body2" color="text.secondary">
-            Click a duty row or focus its date and press Enter to enable editing
-            and deletion. Entries without rows enable entry actions only.
+          <Typography>
+            Select a date in the table to edit its duty. Scroll sideways to see
+            all 14 columns.
           </Typography>
-
-          {selected && (
-            <Typography role="status">
-              Selected entry {selected.id}
-              {selection?.rowId !== undefined ? `, row ${selection.rowId}` : ""}
-            </Typography>
-          )}
-          <DutyTable
-            entries={entries}
-            selection={currentSelection}
-            select={(target) => {
-              if (!opening) setSelection(target);
-            }}
-          />
+          <Stack spacing={0} ref={registerGrid}>
+            <RegisterPaperHeading record={register} />
+            <DutyTable
+              blankRow={(slot) => (
+                <BlankDutyRow
+                  dates={dates}
+                  index={slot}
+                  disabled={opening || Boolean(editor)}
+                  start={(seed) => {
+                    if (editor || opening) return;
+                    setNotice("");
+                    setEditor({ kind: "add", slot, seed });
+                  }}
+                />
+              )}
+              draft={
+                inline
+                  ? {
+                      slot: editor.kind === "add" ? editor.slot : undefined,
+                      entryId:
+                        editor.kind === "edit" ? editor.entry.id : undefined,
+                      rowId:
+                        editor.kind === "edit"
+                          ? (
+                              editor.entry.rows.find((row) => !row.generated) ??
+                              editor.entry.rows[0]
+                            )?.id
+                          : undefined,
+                      content: (
+                        <DutyEntryEditor
+                          key={editor.kind === "edit" ? editor.entry.id : "new"}
+                          entries={entries}
+                          registerId={register.id}
+                          dates={dates}
+                          seed={editor.kind === "add" ? editor.seed : undefined}
+                          entry={
+                            editor.kind === "edit" ? editor.entry : undefined
+                          }
+                          close={() => {
+                            setEditor(undefined);
+                            requestAnimationFrame(() => {
+                              if (editor.kind === "edit")
+                                editTrigger.current?.focus();
+                              else if (editor.kind === "add")
+                                registerGrid.current
+                                  ?.querySelector<HTMLElement>(
+                                    `[aria-label="Blank duty row ${editor.slot + 1}"] [role="combobox"]`,
+                                  )
+                                  ?.focus();
+                            });
+                          }}
+                          saved={() => finished("Duty entry saved.")}
+                          reconcile={reconcile}
+                        />
+                      ),
+                    }
+                  : undefined
+              }
+              entries={entries}
+              selection={currentSelection}
+              select={(target) => {
+                if (!opening && !editor) setSelection(target);
+              }}
+            />
+          </Stack>
         </>
       )}
       <ConnectionFeedback {...connection} />
@@ -478,28 +508,6 @@ function RegisterSession({
           reconcile={reconcile}
         />
       )}
-      {(editor?.kind === "add" || editor?.kind === "edit") && register && (
-        <DailyDutyDialog
-          registerId={register.id}
-          dates={dates}
-          entry={editor.kind === "edit" ? editor.entry : undefined}
-          close={() => setEditor(undefined)}
-          saved={(entry) => finished(`Duty entry ${entry.id} saved.`)}
-          reconcile={reconcile}
-        />
-      )}
-      {(editor?.kind === "advanced-add" || editor?.kind === "advanced") &&
-        register && (
-          <DutyEntryDialog
-            registerId={register.id}
-            dates={dates}
-            entry={editor.kind === "advanced" ? editor.entry : undefined}
-            rowId={editor.kind === "advanced" ? editor.rowId : undefined}
-            close={() => setEditor(undefined)}
-            saved={(entry) => finished(`Duty entry ${entry.id} saved.`)}
-            reconcile={reconcile}
-          />
-        )}
       {editor?.kind === "reorder" && (
         <ReorderDutyDialog
           target={editor}
@@ -514,6 +522,10 @@ function RegisterSession({
           close={() => setEditor(undefined)}
           deleted={() => finished("Duty entry deleted.")}
           reconcile={reconcile}
+          cancelled={() => {
+            setEditor(undefined);
+            requestAnimationFrame(() => deleteTrigger.current?.focus());
+          }}
         />
       )}
     </Stack>

@@ -192,6 +192,7 @@ async function run(mode) {
     ])
       await cp(join(project, source), join(dir, source), { recursive: true });
     await symlink(join(project, "node_modules"), join(dir, "node_modules"));
+    const databaseWorkspace = await mkdtemp(join(dir, "native-storage-"));
     const frontendPort = await freePort();
     const backendPort = await freePort();
     const base = "http://127.0.0.1:" + frontendPort;
@@ -199,6 +200,7 @@ async function run(mode) {
       PATH: process.env.PATH,
       FRONTEND_PORT: String(frontendPort),
       BACKEND_PORT: String(backendPort),
+      OTTA_NATIVE_WORKSPACE: databaseWorkspace,
     };
     function start(binary, args) {
       const child = spawn(binary, args, {

@@ -241,6 +241,7 @@ function calculateEntry(
     trainNumber: entry.train.number,
     fromStation: entry.train.from,
     toStation: entry.train.to,
+    scheduledArrivalAt: entry.timings.scheduledArrivalAt,
     actualArrivalAt: entry.timings.actualArrivalAt,
     existingRows: existing,
     otherContributions,

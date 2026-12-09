@@ -1227,10 +1227,10 @@ it.each(["REST", "IPC"] as const)(
         "00042",
         "In Route",
         "Late Memo",
-        "Night in Bed: No",
         ">00:00<",
       ])
         expect(markup).toContain(value);
+      expect(markup).not.toContain("Night in Bed");
       expect(markup).not.toContain("Synthetic Before");
       expect(await registerApi.delete(id, { confirm: true })).toEqual({
         ok: true,

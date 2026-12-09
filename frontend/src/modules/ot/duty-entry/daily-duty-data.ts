@@ -1,3 +1,4 @@
+import type { OnlineTrainValues } from "./online-train-lookup.js";
 import { hasTrain, makeDraft, makeRow, zeroDuty } from "./duty-form-data.js";
 import type {
   DutyType,
@@ -20,12 +21,26 @@ export type CachedTrain = {
   toCode?: string | null;
 };
 
+export type DailyTrainDetails = Partial<
+  Record<
+    | "trainName"
+    | "fromStationCode"
+    | "fromStationName"
+    | "toStationCode"
+    | "toStationName"
+    | "scheduledDepartureAt"
+    | "scheduledArrivalAt",
+    string
+  >
+>;
+
 export type DailyDuty = {
   date: string;
   type: DutyType;
   inRouteClassification: InRouteClassification;
   number: string;
   cached?: CachedTrain;
+  onlineDetails?: DailyTrainDetails;
   clocks: Record<TimeField, string>;
   dates: Partial<Record<TimeField, string>>;
 };
@@ -71,6 +86,28 @@ export function dailyDefaults(date: string, entry?: Entry): DailyDuty {
   };
 }
 
+export function applyDailyTrainDetails(
+  daily: DailyDuty,
+  { actualDepartureAt, actualArrivalAt, ...details }: OnlineTrainValues,
+): DailyDuty {
+  const next = {
+    ...daily,
+    onlineDetails: { ...daily.onlineDetails, ...details },
+    clocks: { ...daily.clocks },
+    dates: { ...daily.dates },
+  };
+  for (const [key, at] of [
+    ["actualDepartureAt", actualDepartureAt],
+    ["actualArrivalAt", actualArrivalAt],
+  ] as const) {
+    if (at) {
+      next.dates[key] = at.slice(0, 10);
+      next.clocks[key] = at.slice(11);
+    }
+  }
+  return next;
+}
+
 export function dailyDraft(input: DailyDuty, entry?: Entry) {
   const draft = makeDraft(input.date, entry);
   draft.dutyDate = input.date;
@@ -99,6 +136,7 @@ export function dailyDraft(input: DailyDuty, entry?: Entry) {
       draft.trainSource = "";
       draft.trainRetrievedAt = "";
     }
+    Object.assign(draft, input.onlineDetails);
   }
   const timeFields =
     input.type === "IN_ROUTE"

@@ -19,6 +19,7 @@ import { RegisterEditDialog } from "../register/register-edit-dialog.js";
 import { useRegisterMutation } from "../register/register-mutation.js";
 import {
   changeDailyCreate,
+  applyDailyTrainDetails,
   dailyChangeNotice,
   needsArrivalDate,
   dailyDefaults,
@@ -27,15 +28,36 @@ import {
   omitUnsetCreateFields,
   visibleTimes,
 } from "./daily-duty-data.js";
-import type { CachedTrain, DailyDuty, TimeField } from "./daily-duty-data.js";
+import type {
+  CachedTrain,
+  DailyDuty,
+  DailyTrainDetails,
+  TimeField,
+} from "./daily-duty-data.js";
 import { dutyApi } from "./duty-api.js";
 import {
+  CivilDateTime,
   DutyDateSelect,
   fieldGrid,
   InRouteClassificationField,
 } from "./duty-fields.js";
 import { dutyLabels, dutyPayload } from "./duty-form-data.js";
 import type { Entry } from "./duty-form-data.js";
+import {
+  OnlineTrainLookup,
+  onlineTrainLabels,
+  type OnlineTrainValues,
+} from "./online-train-lookup.js";
+
+const detailKeys = [
+  "trainName",
+  "fromStationCode",
+  "fromStationName",
+  "toStationCode",
+  "toStationName",
+  "scheduledDepartureAt",
+  "scheduledArrivalAt",
+] as const;
 
 type SpecialType = "MAINTENANCE" | "TR" | "LAP" | "IN_ROUTE";
 type Choice =
@@ -283,6 +305,14 @@ export function DailyDutyDialog({
   const [issue, setIssue] = useState("");
   const [confirmation, setConfirmation] = useState("");
 
+  const current = dailyDraft(input, entry);
+
+  function applyTrainDetails(details: OnlineTrainValues) {
+    setValue("daily", applyDailyTrainDetails(getValues("daily"), details), {
+      shouldDirty: true,
+    });
+  }
+
   function save(daily: DailyDuty, confirmed = false) {
     setIssue("");
     if (
@@ -351,23 +381,66 @@ export function DailyDutyDialog({
         input={input}
         dates={dates}
         explicitArrivalDate
-        change={(patch) =>
-          setValue(
-            "daily",
-            entry
-              ? {
-                  ...getValues("daily"),
-                  ...patch,
-                  ...(patch.type &&
-                    patch.type !== getValues("daily").type && {
-                      inRouteClassification: "unknown",
-                    }),
-                }
-              : changeDailyCreate(getValues("daily"), patch),
-            { shouldDirty: true },
-          )
-        }
+        change={(patch) => {
+          const daily = getValues("daily");
+          const next = entry
+            ? {
+                ...daily,
+                ...patch,
+                ...(patch.type &&
+                  patch.type !== daily.type && {
+                    inRouteClassification: "unknown" as const,
+                  }),
+              }
+            : changeDailyCreate(daily, patch);
+          if (next.number !== daily.number || next.type !== daily.type)
+            delete next.onlineDetails;
+          setValue("daily", next, { shouldDirty: true });
+        }}
       />
+      {input.type === "TRAIN_DUTY" && (
+        <>
+          <OnlineTrainLookup
+            key={entry?.id ?? "new-entry"}
+            number={input.number}
+            date={input.date}
+            editing={!!entry}
+            current={current}
+            apply={applyTrainDetails}
+          />
+          {input.onlineDetails && (
+            <Box sx={dailyGrid}>
+              {detailKeys.map((key) => {
+                const change = (value: string) => {
+                  const details: DailyTrainDetails = {
+                    ...getValues("daily").onlineDetails,
+                    [key]: value,
+                  };
+                  setValue("daily.onlineDetails", details, {
+                    shouldDirty: true,
+                  });
+                };
+                return key === "scheduledDepartureAt" ||
+                  key === "scheduledArrivalAt" ? (
+                  <CivilDateTime
+                    key={key}
+                    label={onlineTrainLabels[key]}
+                    value={current[key]}
+                    change={change}
+                  />
+                ) : (
+                  <TextField
+                    key={key}
+                    label={onlineTrainLabels[key]}
+                    value={current[key]}
+                    onChange={(event) => change(event.target.value)}
+                  />
+                );
+              })}
+            </Box>
+          )}
+        </>
+      )}
       {issue && <ErrorState message={issue} />}
       <ConfirmationDialog
         open={Boolean(confirmation)}

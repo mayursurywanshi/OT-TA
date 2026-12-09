@@ -337,7 +337,7 @@ describe("authoritative duty register display", () => {
     expect(cells[9]).toContain(">00:00<");
   });
 
-  it("keeps incomplete values blank and explicit false and zero rest values visible", () => {
+  it("keeps incomplete values and historical rest cells blank", () => {
     const entry = managedEntry(null, null, "unknown");
     entry.rows[0]!.rest = {
       outStationMinutes: 0,
@@ -347,13 +347,7 @@ describe("authoritative duty register display", () => {
       periodicNote: "Synthetic rest",
     };
     const cells = dutyCells(registerMarkup([entry]));
-    expect(cells.slice(8, 13)).toEqual([
-      "",
-      "",
-      "00:00",
-      "",
-      "01:00 · Night in Bed: No · Synthetic rest",
-    ]);
+    expect(cells.slice(8, 13)).toEqual(["", "", "", "", ""]);
     expect(cells[7]).toContain('aria-label="Late Memo status unknown"');
     expect(cells[7]).not.toContain(">Late Memo<");
   });
@@ -636,12 +630,7 @@ describe("dated backend journey projections", () => {
       const cells = visibleCells(registerMarkup([updated]));
       expect([cells[5], cells[18], cells[31]]).toEqual(["23:30", "—", "—"]);
       expect([cells[7], cells[20], cells[33]]).toEqual(["", "", "Late Memo"]);
-      expect(cells.slice(35, 39)).toEqual([
-        "00:00",
-        "00:00",
-        "",
-        "Night in Bed: No · Synthetic rest",
-      ]);
+      expect(cells.slice(35, 39)).toEqual(["00:00", "", "", ""]);
     });
   });
 });
@@ -693,7 +682,7 @@ it("keeps both table layouts in physical order with the same timing, memo and re
       expect(markup.match(/scope="col"/g)).toHaveLength(14);
       expect(markup).not.toMatch(/colspan/i);
       expect(markup).toContain("Late Memo status unknown");
-      expect(markup).toContain("Night in Bed: No");
+      expect(markup).not.toContain("Night in Bed: No");
       expect(markup).toContain("In Route");
       expect(markup).toContain(">00:00</time>");
       expect(markup).toContain(">00:00</span>");

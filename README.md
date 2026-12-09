@@ -69,6 +69,14 @@ Use Node.js 24.22.0 from `.nvmrc` and npm 11.19.1 or a compatible npm 11 release
 | `npm run lint`                            | Lint the application, tests, and TypeScript tool configuration.                                |
 | `npm run format` / `npm run format:check` | Format or check application code, root tool configuration, and this README.                    |
 
+Before starting native Fastify with `npm run dev`, `npm run dev:backend` or `npm run start:backend`, select a disposable synthetic storage directory in the launch environment. From the project directory:
+
+```sh
+OTTA_NATIVE_WORKSPACE="$(mktemp -d)" npm run dev
+```
+
+Reuse the same explicit directory to verify persistence across development launches. The native server rejects the launch directory as a storage workspace. The explicit database CLI commands retain their existing behavior.
+
 The root `.env` holds application identity and development defaults. During native development, Fastify and Vite both bind to `127.0.0.1`. Ports can be overridden in the common environment and must be distinct. Vite reads the validated ports in its server configuration and proxies relative `/api` requests during development. The renderer receives public application name and version from shared constants, and Vite's environment-file loading and prefix-based client exposure are disabled. Fastify uses no CORS plugin and omits request details from logs and unexpected error responses.
 
 ### API reference and manual Postman acceptance

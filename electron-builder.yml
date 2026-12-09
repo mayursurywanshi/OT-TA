@@ -17,6 +17,7 @@ files:
   - dist/desktop/backend/src/electron/ipc.js
   - dist/desktop/backend/src/electron/protocol.js
   - dist/desktop/backend/src/electron/storage.js
+  - dist/desktop/backend/src/electron/smoke-profile.js
   - dist/desktop/backend/src/electron/smoke.js
   - dist/desktop/backend/src/electron/preload.cjs
   - dist/desktop/backend/src/services/health.js
@@ -38,6 +39,8 @@ files:
   - dist/desktop/backend/src/electron/ipc/ot/duty-entry/duty.ipc.js
   - dist/desktop/backend/src/electron/ipc/train/train.ipc.js
   - dist/desktop/backend/src/electron/ipc/train/station.ipc.js
+  - dist/desktop/backend/src/electron/ipc/train/online-lookup.credential.js
+  - dist/desktop/backend/src/electron/ipc/train/online-lookup.ipc.js
   - dist/desktop/backend/src/database/connection.js
   - dist/desktop/backend/src/database/location.js
   - dist/desktop/backend/src/database/migrations.js
@@ -66,9 +69,12 @@ files:
   - dist/desktop/backend/src/modules/train/station/station.service.js
   - dist/desktop/backend/src/modules/train/common/lookup.errors.js
   - dist/desktop/backend/src/modules/train/common/lookup.repository.js
+  - dist/desktop/backend/src/electron/ipc/train/gateway-client.js
+  - dist/desktop/backend/src/modules/train/online-lookup/provider.js
   - dist/desktop/shared/validations/ot/register.js
   - dist/desktop/shared/validations/ot/duty-entry.js
   - dist/desktop/shared/validations/train/common.js
+  - dist/desktop/shared/validations/train/online-lookup.js
   - dist/desktop/shared/validations/train/station.js
   - dist/desktop/shared/validations/train/train.js
   - "!node_modules/**"

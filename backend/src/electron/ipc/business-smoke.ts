@@ -7,6 +7,7 @@ import type { dutyResponse } from "../../../../shared/validations/ot/duty-entry.
 export async function runBusinessSmoke(
   contents: WebContents,
   reopen: () => void,
+  verifyReleaseUi?: (register: number) => Promise<void>,
 ) {
   const call = (method: string, ...args: unknown[]) =>
     contents.executeJavaScript(
@@ -120,10 +121,160 @@ export async function runBusinessSmoke(
     await success("ot.register.delete", register, { confirm: true }),
     null,
   );
+  const release = verifyReleaseUi ? await verifyReleaseUiFixture() : undefined;
   return {
     operations: 20,
     reopened: true,
     snapshotsPreserved: true,
     calculationsVerified: true,
+    release,
   };
+
+  async function verifyReleaseUiFixture() {
+    type Duty = z.infer<typeof dutyResponse>;
+    const createRegister = async (employeeName: string) =>
+      (
+        await success<{ id: number }>("ot.register.create", {
+          periodFrom: "2026-12-01",
+          employeeName,
+        })
+      ).id;
+    const train = (
+      day: number,
+      departure: string,
+      arrival: string,
+      next = day,
+    ) => ({
+      dutyType: "TRAIN_DUTY",
+      dutyDate: date(day),
+      trainNumber: "00123",
+      fromStationCode: "NED",
+      toStationCode: "ASR",
+      scheduledDepartureAt: date(day) + "T" + departure,
+      actualDepartureAt: date(day) + "T" + departure,
+      scheduledArrivalAt: date(next) + "T" + arrival,
+      actualArrivalAt: date(next) + "T" + arrival,
+    });
+    function date(day: number) {
+      return `2026-12-${String(day).padStart(2, "0")}`;
+    }
+    const expectedMinutes = [235, 251, 245, 2288];
+    const targets = [
+      { ...train(6, "22:00", "23:55"), actualArrivalAt: date(7) + "T00:10" },
+      { ...train(6, "22:00", "23:55"), actualArrivalAt: date(7) + "T00:11" },
+      { ...train(6, "22:00", "00:05", 7), actualArrivalAt: date(6) + "T23:59" },
+      {
+        ...train(3, "09:37", "21:45", 4),
+        trainNumber: "12715",
+        scheduledDepartureAt: date(3) + "T09:30",
+      },
+    ];
+    for (const [index, target] of targets.entries()) {
+      const id = await createRegister(`Synthetic boundary ${index + 1}`);
+      const entry = await success<Duty>("ot.dutyEntry.create", id, target);
+      assert.equal(
+        entry.calculation?.closingProgressiveMinutes,
+        expectedMinutes[index],
+      );
+      if (index < 3) {
+        const actualDate = target.actualArrivalAt.slice(0, 10);
+        const recorded =
+          index === 1 ? target.actualArrivalAt : target.scheduledArrivalAt;
+        assert.deepEqual(
+          entry.rows.map((row) => row.dutyDate),
+          [date(6), date(7)],
+        );
+        assert.equal(
+          entry.rows.find((row) => row.dutyDate === actualDate)?.calculation
+            ?.journeyProjection?.arrival.value,
+          recorded,
+        );
+        assert.deepEqual(
+          entry.rows
+            .filter((row) => row.lateMemoState === "required")
+            .map((row) => row.dutyDate),
+          index === 1 ? [date(7)] : [],
+        );
+      }
+      await success("ot.register.delete", id, { confirm: true });
+    }
+
+    const nine = await createRegister("Synthetic nine rows");
+    const create = (input: object) =>
+      success<Duty>("ot.dutyEntry.create", nine, input);
+    const maintenance = (day: number) => ({
+      dutyDate: date(day),
+      dutyType: "MAINTENANCE",
+      manualSignOnAt: date(day) + "T09:00",
+    });
+    const first = await create(maintenance(1));
+    await create(train(2, "08:00", "10:00"));
+    await create(train(3, "08:00", "18:47"));
+    const rest = await create({ dutyDate: date(4), dutyType: "TR" });
+    await create({ dutyDate: date(5), dutyType: "LAP" });
+    const overnight = await create({
+      ...train(6, "22:00", "06:00", 7),
+      actualArrivalAt: date(7) + "T06:30",
+    });
+    await create({
+      dutyDate: date(8),
+      dutyType: "IN_ROUTE",
+      inRouteClassification: "full-transit-day",
+    });
+    await create({
+      dutyDate: date(9),
+      dutyType: "OTHER",
+      description: "Synthetic",
+      manualSignOnAt: date(9) + "T09:00",
+      manualSignOffAt: date(9) + "T13:15",
+    });
+    await success("ot.dutyEntry.update", first.id, {
+      rows: {
+        update: [{ id: first.rows[0]!.id, progressiveOverrideMinutes: 480 }],
+      },
+    });
+    await success("ot.dutyEntry.update", rest.id, {
+      rows: { update: [{ id: rest.rows[0]!.id, manualDutyMinutes: 0 }] },
+    });
+    const read = async () =>
+      (await success<{ items: Duty[] }>("ot.dutyEntry.list", nine, {})).items;
+    const baseline = await read();
+    assert.equal(baseline.at(-1)?.calculation?.closingProgressiveMinutes, 3812);
+    await success("ot.dutyEntry.update", overnight.id, {
+      actualArrivalAt: date(7) + "T06:46",
+    });
+    const updated = await read();
+    const ids = (entries: Duty[]) =>
+      entries.flatMap((entry) => entry.rows.map((row) => row.id));
+    assert.equal(ids(updated).length, 9);
+    assert.deepEqual(ids(updated), ids(baseline));
+    assert.equal(updated.at(-1)?.calculation?.closingProgressiveMinutes, 3828);
+    reopen();
+    assert.deepEqual(await read(), updated);
+
+    for (let day = 10; day <= 14; day++) await create(maintenance(day));
+    await verifyReleaseUi!(nine);
+    const { items } = await success<{
+      items: Array<{
+        id: number;
+        pages: number;
+        registerId: number;
+        integrity: string;
+      }>;
+    }>("documents.list", {});
+    const document = items.find((item) => item.registerId === nine);
+    assert.ok(document);
+    assert.equal(document.pages, 2);
+    assert.equal(document.integrity, "verified");
+    reopen();
+    assert.deepEqual(await success("documents.verify", document.id), {
+      integrity: "verified",
+    });
+    return {
+      boundaryMinutes: expectedMinutes,
+      nineRows: [3812, 3828],
+      pdfPages: 2,
+      documentVerifiedAfterReopen: true,
+    };
+  }
 }

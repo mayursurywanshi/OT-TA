@@ -37,7 +37,7 @@ const sourceFields = [
   "scheduledArrivalAt",
   "actualArrivalAt",
 ] as const;
-const arrivalToleranceMinutes = 15;
+export const arrivalToleranceMinutes = 15;
 
 export function calculateJourneyTimings(
   input: JourneyTimingInput,

@@ -5,6 +5,14 @@ import type { PrintRendererBridge } from "../../../shared/types/ipc/printing.js"
 
 const ipc = electron.ipcRenderer;
 const bridge: DesktopBridge = {
+  onlineTrain: {
+    capability: () => ipc.invoke("ot:online-train:capability"),
+    credentialStatus: () => ipc.invoke("ot:online-train:credential-status"),
+    selectCredential: () => ipc.invoke("ot:online-train:select-credential"),
+    clearCredential: () => ipc.invoke("ot:online-train:clear-credential"),
+    lookup: (request) => ipc.invoke("ot:online-train:lookup", request),
+    cancel: (id) => ipc.invoke("ot:online-train:cancel", id),
+  },
   documents: {
     list: (filters) => ipc.invoke("ot:documents:list", filters),
     verify: (id) => ipc.invoke("ot:documents:verify", id),
