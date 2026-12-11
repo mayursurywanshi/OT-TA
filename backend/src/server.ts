@@ -7,6 +7,8 @@ import { createApp } from "./app.js";
 import { loadEnvironment } from "./config/environment.js";
 import { initializeDatabase } from "./database/connection.js";
 import { developmentDatabasePath } from "./database/location.js";
+import { registerWebDocumentRoutes } from "./modules/ot/printing/web-documents.routes.js";
+import { registerWebPdfRoute } from "./modules/ot/printing/web-pdf.routes.js";
 import { registerWebLookupRoutes } from "./modules/train/online-lookup/web-lookup.routes.js";
 import { safeDatabaseError } from "./database/migrations.js";
 
@@ -88,8 +90,11 @@ try {
     handler = handle;
     return listener;
   });
-  if (config.LISTEN_HOST === "127.0.0.1" && config.NODE_ENV === "development")
+  if (config.LISTEN_HOST === "127.0.0.1" && config.NODE_ENV === "development") {
     registerWebLookupRoutes(server, databaseRoot, config.FRONTEND_PORT);
+    registerWebPdfRoute(server, databaseRoot, config.FRONTEND_PORT, database);
+    registerWebDocumentRoutes(server, databaseRoot, database);
+  }
   await server.ready();
   dispatch = handler;
   server.log.info("Backend listening and database ready.");

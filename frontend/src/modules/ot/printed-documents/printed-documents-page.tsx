@@ -15,6 +15,14 @@ import {
   formatCivilDate,
   formatCivilDateTime,
 } from "../../../utils/civil-format.js";
+import { isWebPrintOrigin } from "../print-preview/web-print-output.js";
+import {
+  listWebDocuments,
+  reviewWebDocuments,
+  webDocumentsChannel,
+  webDocumentUrl,
+  type WebPrintedDocument,
+} from "./web-document-api.js";
 import { DocumentFilters } from "./document-filters.js";
 
 const integrityLabels: Record<DocumentIntegrity, string> = {
@@ -30,7 +38,10 @@ const reviewLabels = {
   abandoned: "Abandoned temporary file",
   unsafe: "Unsafe file",
 };
-type Listing = { items: PrintedDocument[]; pages: number };
+type Listing = {
+  items: (PrintedDocument | WebPrintedDocument)[];
+  pages: number;
+};
 export function PrintedDocumentsPage({
   connection,
   openPreview,
@@ -39,6 +50,7 @@ export function PrintedDocumentsPage({
   openPreview: () => void;
 }) {
   const bridge = globalThis.window?.otTa?.documents;
+  const web = !bridge && isWebPrintOrigin();
   const [query, setQuery] = useState<Filters>({});
   const [response, setResponse] = useState<{
     query: Filters;
@@ -49,16 +61,19 @@ export function PrintedDocumentsPage({
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const listing = response?.query === query ? response.value : undefined;
-  const loading = !!bridge && response?.query !== query;
+  const loading = (!!bridge || web) && response?.query !== query;
   const page = Math.min(query.page ?? 1, listing?.pages ?? Infinity);
   useEffect(() => {
-    if (!bridge) return;
+    if (!bridge && !web) return;
     let active = true;
-    void bridge
-      .list(query)
-      .then((result) => {
-        if (active)
-          setResponse({ query, value: result.ok ? result.data : undefined });
+    const request = bridge
+      ? bridge
+          .list(query)
+          .then((result) => (result.ok ? result.data : undefined))
+      : listWebDocuments(query);
+    void request
+      .then((value) => {
+        if (active) setResponse({ query, value });
       })
       .catch(() => {
         if (active) setResponse({ query });
@@ -66,7 +81,15 @@ export function PrintedDocumentsPage({
     return () => {
       active = false;
     };
-  }, [bridge, query]);
+  }, [bridge, query, web]);
+
+  useEffect(() => {
+    if (!web || typeof BroadcastChannel !== "function") return;
+    const channel = new BroadcastChannel(webDocumentsChannel);
+    channel.onmessage = () =>
+      setQuery((previous) => ({ ...previous, page: 1 }));
+    return () => channel.close();
+  }, [web]);
 
   async function action(run: () => Promise<void>) {
     if (inFlight.current) return;
@@ -90,9 +113,13 @@ export function PrintedDocumentsPage({
     <Stack spacing={2}>
       <PageHeading
         title="Printed Documents"
-        description="View saved OT register PDFs and verify their USB storage status."
+        description={
+          web
+            ? "Open or download PDFs saved in the web workspace."
+            : "View saved OT register PDFs and verify their USB storage status."
+        }
       />
-      <DocumentFilters apply={setQuery} disabled={!bridge} />
+      <DocumentFilters apply={setQuery} disabled={!bridge && !web} />
       <Paper component="section" variant="outlined" sx={{ p: 2 }}>
         <Stack spacing={2}>
           <Typography component="h2" variant="h3">
@@ -105,23 +132,32 @@ export function PrintedDocumentsPage({
             sx={{ flexWrap: "wrap" }}
           >
             <Button onClick={openPreview}>Go to Print Preview</Button>
-            <Button disabled={!bridge || loading || busy} onClick={refresh}>
+            <Button
+              disabled={(!bridge && !web) || loading || busy}
+              onClick={refresh}
+            >
               Refresh
             </Button>
-            <Button
-              disabled={!bridge || busy}
-              onClick={() =>
-                void action(async () => {
-                  const result = await bridge!.review();
-                  if (result.ok) setReview(result.data);
-                  else setMessage(result.error.message);
-                })
-              }
-            >
-              Review Unindexed Files
-            </Button>
+            {(!web || !loading) && (
+              <Button
+                disabled={(!bridge && !web) || busy}
+                onClick={() =>
+                  void action(async () => {
+                    if (web) {
+                      setReview(await reviewWebDocuments());
+                      return;
+                    }
+                    const result = await bridge!.review();
+                    if (result.ok) setReview(result.data);
+                    else setMessage(result.error.message);
+                  })
+                }
+              >
+                Review Unindexed Files
+              </Button>
+            )}
           </Stack>
-          {!bridge && (
+          {!bridge && !web && (
             <Typography>
               Saved PDF history is available in the desktop app.
             </Typography>
@@ -129,7 +165,7 @@ export function PrintedDocumentsPage({
           {loading && (
             <Typography role="status">Loading saved documents…</Typography>
           )}
-          {bridge && !loading && !listing && (
+          {(bridge || web) && !loading && !listing && (
             <Typography role="alert">
               Saved documents could not be loaded. Use Refresh to retry.
             </Typography>
@@ -157,33 +193,86 @@ export function PrintedDocumentsPage({
                   >
                     {item.filename}
                   </Typography>
-                  <Typography>
-                    Register {item.registerId} · {formatCivilDate(item.from)} –{" "}
-                    {formatCivilDate(item.to)}
-                  </Typography>
-                  <Typography>
-                    {formatCivilDateTime(item.generatedAt.slice(0, 16))} UTC ·{" "}
-                    {item.pages} {item.pages === 1 ? "page" : "pages"} ·{" "}
-                    {item.bytes.toLocaleString()} bytes
-                  </Typography>
-                  <Typography>{integrityLabels[item.integrity]}</Typography>
-                  <Stack direction="row" spacing={1}>
-                    <Button
-                      disabled={busy || item.integrity !== "verified"}
-                      onClick={() =>
-                        void action(async () => {
-                          const result = await bridge!.view(item.id);
-                          if (!result.ok) {
-                            setMessage(result.error.message);
-                            refresh();
+                  {!("legacy" in item) ? (
+                    <>
+                      <Typography>
+                        Register {item.registerId} ·{" "}
+                        {formatCivilDate(item.from)} –{" "}
+                        {formatCivilDate(item.to)}
+                      </Typography>
+                      <Typography>
+                        {formatCivilDateTime(item.generatedAt.slice(0, 16))} UTC
+                        · {item.pages} {item.pages === 1 ? "page" : "pages"} ·{" "}
+                        {item.bytes.toLocaleString()} bytes
+                      </Typography>
+                      <Typography>{integrityLabels[item.integrity]}</Typography>
+                      <Stack direction="row" spacing={1}>
+                        <Button
+                          disabled={busy || item.integrity !== "verified"}
+                          onClick={() =>
+                            void action(async () => {
+                              const result = await bridge!.view(item.id);
+                              if (!result.ok) {
+                                setMessage(result.error.message);
+                                refresh();
+                              }
+                            })
                           }
-                        })
-                      }
-                    >
-                      View
-                    </Button>
-                    <Button disabled>Reprint</Button>
-                  </Stack>
+                        >
+                          View
+                        </Button>
+                        <Button disabled>Reprint</Button>
+                      </Stack>
+                    </>
+                  ) : (
+                    <>
+                      <Typography>
+                        Register {item.registerId}
+                        {item.from &&
+                          item.to &&
+                          ` · ${formatCivilDate(item.from)} – ${formatCivilDate(item.to)}`}
+                      </Typography>
+                      <Typography>
+                        {formatCivilDateTime(item.generatedAt.slice(0, 16))} UTC
+                        {item.pages !== null &&
+                          ` · ${item.pages} ${item.pages === 1 ? "page" : "pages"}`}
+                        · {item.bytes.toLocaleString()} bytes
+                      </Typography>
+                      <Typography>
+                        {item.legacy && item.integrity === "verified"
+                          ? "Earlier web PDF · saved checksum and duty period unavailable"
+                          : integrityLabels[item.integrity]}
+                      </Typography>
+                      <Stack direction="row" spacing={1}>
+                        <Button
+                          component="a"
+                          href={
+                            item.integrity === "verified"
+                              ? webDocumentUrl(item.id)
+                              : undefined
+                          }
+                          disabled={item.integrity !== "verified"}
+                          target="_blank"
+                          rel="noopener"
+                        >
+                          View PDF
+                        </Button>
+                        <Button
+                          component="a"
+                          href={
+                            item.integrity === "verified"
+                              ? webDocumentUrl(item.id, true)
+                              : undefined
+                          }
+                          disabled={item.integrity !== "verified"}
+                          download
+                        >
+                          Download PDF
+                        </Button>
+                        <Button disabled>Reprint</Button>
+                      </Stack>
+                    </>
+                  )}
                 </Paper>
               ))}
               <Typography color="text.secondary">
@@ -217,7 +306,11 @@ export function PrintedDocumentsPage({
                 Recovery review
               </Typography>
               {review.storage === "unavailable" ? (
-                <Typography>USB storage is unavailable.</Typography>
+                <Typography>
+                  {web
+                    ? "Web document storage is unavailable."
+                    : "USB storage is unavailable."}
+                </Typography>
               ) : (
                 <>
                   <Typography>

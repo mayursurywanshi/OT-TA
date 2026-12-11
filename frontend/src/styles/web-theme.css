@@ -1,0 +1,254 @@
+@media screen {
+  body.otta-web-edition {
+    --otta-web-chrome: #0b2545;
+    --otta-web-primary: #123c70;
+    --otta-web-interactive: #2563eb;
+    --otta-web-background: #f1f5f9;
+    --otta-web-card: #ffffff;
+    --otta-web-text: #1e293b;
+
+    background-color: var(--otta-web-background);
+    color: var(--otta-web-text);
+  }
+
+  @scope (body.otta-web-edition) to (
+    .otta-print-document,
+    :has(> header[aria-labelledby="railway-register-title"])
+  ) {
+    :scope .application-header,
+    :scope .application-footer {
+      background-color: var(--otta-web-chrome);
+      color: var(--otta-web-card);
+    }
+
+    :scope .application-main {
+      background-color: var(--otta-web-background);
+    }
+
+    :scope .MuiPaper-root {
+      background-color: var(--otta-web-card);
+      color: var(--otta-web-text);
+    }
+
+    :scope .MuiTypography-colorPrimary {
+      color: var(--otta-web-primary);
+    }
+
+    :scope .MuiButton-root {
+      --otta-button-ink: var(--otta-web-primary);
+      --otta-button-fill: var(--otta-web-primary);
+      --otta-button-hover: var(--otta-web-interactive);
+      --otta-button-tint: rgb(37 99 235 / 8%);
+
+      align-items: center;
+      justify-content: center;
+      border-radius: 8px;
+      padding-inline: 16px;
+      font-family: inherit;
+      font-weight: 650;
+    }
+
+    :scope .MuiButton-colorSecondary {
+      --otta-button-fill: var(--otta-web-interactive);
+      --otta-button-hover: var(--otta-web-primary);
+    }
+
+    :scope .MuiButton-colorError {
+      --otta-button-ink: #b91c1c;
+      --otta-button-fill: #b91c1c;
+      --otta-button-hover: #991b1b;
+      --otta-button-tint: rgb(185 28 28 / 8%);
+    }
+
+    :scope .MuiButton-colorInherit {
+      --otta-button-tint: rgb(255 255 255 / 12%);
+    }
+
+    :scope .MuiButton-contained:not(.Mui-disabled) {
+      background-color: var(--otta-button-fill);
+      color: var(--otta-web-card);
+    }
+
+    :scope .MuiButton-outlined:not(.Mui-disabled),
+    :scope .MuiButton-text:not(.Mui-disabled) {
+      color: var(--otta-button-ink);
+    }
+
+    :scope .MuiButton-colorInherit:not(.Mui-disabled) {
+      color: inherit;
+    }
+
+    :scope .MuiButton-outlined:not(.Mui-disabled) {
+      border-color: currentColor;
+    }
+
+    :scope .MuiButton-root.Mui-disabled {
+      color: #475569;
+    }
+
+    :scope .MuiButton-contained.Mui-disabled {
+      background-color: #e2e8f0;
+    }
+
+    :scope .MuiButton-outlined.Mui-disabled {
+      border-color: #94a3b8;
+    }
+
+    :scope .MuiIconButton-colorPrimary:not(.Mui-disabled),
+    :scope .MuiInputLabel-root.Mui-focused:not(.Mui-error) {
+      color: var(--otta-web-interactive);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      :scope .MuiButton-contained:not(.Mui-disabled):hover {
+        background-color: var(--otta-button-hover);
+      }
+
+      :scope
+        .MuiButton-root:is(.MuiButton-outlined, .MuiButton-text):not(
+          .Mui-disabled
+        ):hover {
+        background-color: var(--otta-button-tint);
+      }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      :scope :is(.MuiButton-root, .MuiIconButton-root) {
+        transition:
+          background-color 200ms ease,
+          border-color 200ms ease,
+          color 200ms ease,
+          transform 200ms ease;
+      }
+
+      :scope
+        :is(.MuiButton-root, .MuiIconButton-root):not(.Mui-disabled):active {
+        transform: scale(0.98);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      :scope :is(.MuiButton-root, .MuiIconButton-root) {
+        transition: none;
+        transform: none;
+      }
+    }
+
+    :scope
+      .MuiOutlinedInput-root.Mui-focused:not(.Mui-error)
+      .MuiOutlinedInput-notchedOutline {
+      border-color: var(--otta-web-interactive);
+    }
+
+    :scope :focus-visible,
+    :scope .MuiButton-root.Mui-focusVisible,
+    :scope .MuiIconButton-root.Mui-focusVisible {
+      outline-color: var(--otta-web-interactive);
+    }
+
+    :scope .application-header :focus-visible,
+    :scope .application-header .MuiButton-root.Mui-focusVisible {
+      outline-color: var(--otta-web-card);
+    }
+  }
+
+  .otta-web-edition [aria-label="Module selection"] {
+    grid-auto-rows: 1fr;
+  }
+
+  .otta-web-edition [aria-label="Module selection"] > article {
+    --otta-card-shadow: 0 2px 8px rgb(11 37 69 / 9%);
+    --otta-card-hover-shadow: 0 8px 20px rgb(11 37 69 / 14%);
+
+    border: 1px solid #cbd5e1;
+    border-radius: 14px;
+    box-shadow: var(--otta-card-shadow);
+    transition:
+      transform 200ms ease,
+      box-shadow 200ms ease,
+      border-color 200ms ease;
+  }
+
+  .otta-web-edition [aria-label="Module selection"] .MuiSvgIcon-root {
+    color: var(--otta-web-primary);
+  }
+
+  .otta-web-edition [aria-label="Module selection"] > article:focus-within {
+    border-color: var(--otta-web-interactive);
+    box-shadow: var(--otta-card-hover-shadow);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .otta-web-edition [aria-label="Module selection"] > article:hover {
+      transform: translateY(-4px);
+      border-color: var(--otta-web-interactive);
+      box-shadow: var(--otta-card-hover-shadow);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .otta-web-edition [aria-label="Module selection"] > article,
+    .otta-web-edition [aria-label="Module selection"] > article:hover {
+      transform: none;
+      transition: none;
+    }
+  }
+
+  @keyframes otta-web-page-enter {
+    from {
+      opacity: 0.45;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes otta-web-dialog-enter {
+    from {
+      scale: 0.985;
+    }
+    to {
+      scale: 1;
+    }
+  }
+
+  @scope (body.otta-web-edition:not(:has(
+    [data-web-screen="ot.print.preview"],
+    [data-web-screen="ot.print.documents"]
+  ))) {
+    @media (prefers-reduced-motion: no-preference) {
+      :scope
+        .application-main
+        > .MuiContainer-root
+        > :is(
+          [data-web-screen="home"],
+          [data-web-screen="ot.dashboard"],
+          [data-web-screen="ot.register.saved"],
+          [data-web-screen="diagnostics"]
+        ),
+      :scope
+        [data-web-screen="ot.register.new"]
+        .application-main
+        > .MuiContainer-root {
+        animation: otta-web-page-enter 200ms ease-out;
+      }
+
+      :scope .MuiDialog-paper {
+        animation: otta-web-dialog-enter 200ms ease-out;
+      }
+
+      /* MUI sets its Fade duration inline on the container and backdrop. */
+      :scope :is(.MuiDialog-container, .MuiDialog-root .MuiBackdrop-root) {
+        transition-duration: 200ms !important;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      :scope :is(.MuiDialog-container, .MuiDialog-root .MuiBackdrop-root) {
+        transition-duration: 0ms !important;
+      }
+    }
+  }
+}

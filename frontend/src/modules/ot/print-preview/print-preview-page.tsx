@@ -30,6 +30,12 @@ import {
   type PreviewResult,
 } from "./print-preview-state.js";
 
+import {
+  downloadWebPdf,
+  isWebPrintOrigin,
+  loadWebPrintSnapshot,
+  webPrintUrl,
+} from "./web-print-output.js";
 import { submitPreviewPrint } from "./native-print-request.js";
 
 export function PrintPreviewPage({
@@ -49,6 +55,7 @@ export function PrintPreviewPage({
   const [response, setResponse] = useState<{
     request: PreviewRequest;
     result: PreviewResult;
+    fingerprint?: string;
   }>();
   const [scale, setScale] = useState<number | "fit">("fit");
   const [fit, setFit] = useState(100);
@@ -58,6 +65,7 @@ export function PrintPreviewPage({
   const [printResult, setPrintResult] = useState<string>();
   const printJob = useRef<AbortController>(null);
   const bridge = globalThis.window?.otTa?.printing;
+  const webOutput = !bridge && isWebPrintOrigin();
   const [validation, setValidation] = useState<{
     request: PreviewRequest;
     status: PrintLayoutStatus;
@@ -78,13 +86,21 @@ export function PrintPreviewPage({
   useEffect(() => {
     if (!request) return;
     let current = true;
-    void loadPreview(request.id).then((result) => {
-      if (current) setResponse({ request, result });
+    const pending = webOutput
+      ? loadWebPrintSnapshot(request.id).then(
+          ({ snapshot, fingerprint }) => ({ result: snapshot, fingerprint }),
+          () => ({
+            result: { error: "The selected register could not be loaded." },
+          }),
+        )
+      : loadPreview(request.id).then((result) => ({ result }));
+    void pending.then((data) => {
+      if (current) setResponse({ request, ...data });
     });
     return () => {
       current = false;
     };
-  }, [request]);
+  }, [request, webOutput]);
 
   useEffect(() => {
     const region = viewport.current;
@@ -137,24 +153,30 @@ export function PrintPreviewPage({
 
   async function output(kind: "print" | "pdf") {
     if (
-      !bridge ||
+      (!bridge && !webOutput) ||
       printJob.current ||
       !eligibility.eligible ||
       !result ||
       !("record" in result)
     )
       return;
+    if (!bridge && kind === "print") {
+      if (response?.fingerprint)
+        window.open(
+          webPrintUrl(result.record.id, response.fingerprint, true),
+          "_blank",
+          "noopener",
+        );
+      return;
+    }
     const job = new AbortController();
     printJob.current = job;
     setPrintResult(undefined);
     setPrinting(true);
     try {
-      const message = await submitPreviewPrint(
-        bridge,
-        result,
-        job.signal,
-        kind,
-      );
+      const message = bridge
+        ? await submitPreviewPrint(bridge, result, job.signal, kind)
+        : await downloadWebPdf(result, job.signal);
       if (!job.signal.aborted) setPrintResult(message);
     } finally {
       if (printJob.current === job) {
@@ -234,14 +256,20 @@ export function PrintPreviewPage({
         </Button>
         <Button
           variant="outlined"
-          disabled={!bridge || !eligibility.eligible || printing}
+          disabled={
+            (!bridge && !webOutput) || !eligibility.eligible || printing
+          }
           onClick={() => void output("print")}
         >
           Print
         </Button>
         <Button
           variant="outlined"
-          disabled={!bridge?.generatePdf || !eligibility.eligible || printing}
+          disabled={
+            (!bridge?.generatePdf && !webOutput) ||
+            !eligibility.eligible ||
+            printing
+          }
           onClick={() => void output("pdf")}
         >
           Save PDF
@@ -296,7 +324,7 @@ export function PrintPreviewPage({
       {result && "record" in result && (
         <Box role="status" data-output-eligible={eligibility.eligible}>
           {eligibility.eligible ? (
-            bridge ? (
+            bridge || webOutput ? (
               "Preview validated and ready for output."
             ) : (
               "Preview validated. Printing is available in the desktop app."
