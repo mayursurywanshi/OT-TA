@@ -1,6 +1,7 @@
 import { initializePrintAdapter } from "./printing/native-print.js";
+import { mkdtempSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   app,
   dialog,
@@ -18,7 +19,11 @@ import { createBusinessHandlers, dispatchBusiness } from "./ipc/business.js";
 import { isTrustedSender } from "./ipc/common/handler.js";
 import { appUrl, handleHealth } from "./ipc.js";
 import { serveAsset } from "./protocol.js";
-import { prepareStorage, resolveStorage } from "./storage.js";
+import {
+  prepareLocalElectronProfile,
+  prepareStorage,
+  resolveStorage,
+} from "./storage.js";
 import { createDocumentHistory } from "./printing/document-history.js";
 import { dispatchDocuments } from "./printing/documents-ipc.js";
 import { createSavedDocumentViewer } from "./printing/saved-document-viewer.js";
@@ -32,7 +37,11 @@ import {
   hostedLookupEndpoint,
   privateLookupEndpoint,
 } from "./ipc/train/gateway-client.js";
-import { createCredentialSession } from "./ipc/train/online-lookup.credential.js";
+import {
+  createCredentialSession,
+  loadPortableGatewayToken,
+  personalGatewayOrigin,
+} from "./ipc/train/online-lookup.credential.js";
 import {
   createOnlineLookupIpc,
   onlineLookupActions,
@@ -46,11 +55,13 @@ import { registerResponse } from "../../../shared/validations/ot/register.js";
 
 import { gatewayTokenPattern } from "../../../shared/validations/train/online-lookup.js";
 
+const portableWindows = app.isPackaged && process.platform === "win32";
+let credentialReady: Promise<void> | undefined;
 const trainCredential = createCredentialSession(
   async () => {
-    if (!mainWindow) return null;
+    if (!mainWindow || permanentLookup) return null;
     const selection = await dialog.showOpenDialog(mainWindow, {
-      title: "Load private lookup access token for this session",
+      title: "Load private lookup access token",
       properties: ["openFile", "dontAddToRecent"],
       filters: [{ name: "Credential files", extensions: ["key", "txt"] }],
     });
@@ -65,7 +76,13 @@ const lookupEndpoint = app.commandLine.hasSwitch("ignore-certificate-errors")
   ? undefined
   : process.env.OTTA_HOSTED_LOOKUP_GATEWAY_ORIGIN !== undefined
     ? hostedLookupEndpoint(process.env.OTTA_HOSTED_LOOKUP_GATEWAY_ORIGIN)
-    : privateLookupEndpoint(process.env.OTTA_LOOKUP_GATEWAY_ORIGIN);
+    : (privateLookupEndpoint(process.env.OTTA_LOOKUP_GATEWAY_ORIGIN) ??
+      (portableWindows
+        ? hostedLookupEndpoint(personalGatewayOrigin)
+        : undefined));
+const permanentLookup =
+  portableWindows &&
+  lookupEndpoint === hostedLookupEndpoint(personalGatewayOrigin);
 const dispatchOnlineLookup = createOnlineLookupIpc(
   trainCredential,
   lookupEndpoint
@@ -176,9 +193,32 @@ async function start() {
       ? { portableDirectory: process.env.PORTABLE_EXECUTABLE_DIR }
       : {}),
   });
-  prepareStorage(storage, app.isPackaged);
-  app.setPath("userData", storage.profile);
-  app.setPath("sessionData", storage.session);
+  prepareStorage(storage, app.isPackaged, !portableWindows);
+  // Chromium's disposable cache belongs on the host, not on removable storage.
+  const transientSession = portableWindows
+    ? mkdtempSync(join(app.getPath("temp"), "otta-session-"))
+    : undefined;
+  if (transientSession) {
+    app.once("quit", () => {
+      try {
+        rmSync(transientSession, { recursive: true, force: true });
+      } catch {
+        // Chromium can still be releasing cache handles on Windows.
+      }
+    });
+  }
+  let profile = storage.profile;
+  const localAppData = process.env.LOCALAPPDATA;
+  if (portableWindows && localAppData && /^[A-Za-z]:[\\/]/.test(localAppData)) {
+    try {
+      profile = prepareLocalElectronProfile(localAppData);
+    } catch {
+      // Keep the portable profile available on a locked-down Windows account.
+    }
+  }
+  // SQLite, PDFs and the private configuration keep their portable paths.
+  app.setPath("userData", profile);
+  app.setPath("sessionData", transientSession ?? storage.session);
   app.setPath("crashDumps", storage.crashDumps);
   app.setAppLogsPath(storage.logs);
   if (!app.requestSingleInstanceLock()) {
@@ -188,7 +228,8 @@ async function start() {
 
   smoke = createSmokeProfile(storage);
   function connect() {
-    database = smoke?.open() ?? openDesktopDatabase(storage, app.isPackaged);
+    database =
+      smoke?.open() ?? openDesktopDatabase(storage, app.isPackaged, true);
     handlers = createBusinessHandlers(database);
     history = createDocumentHistory(database, smoke?.root ?? storage.root);
   }
@@ -197,23 +238,26 @@ async function start() {
     connect();
     return database;
   }
-  connect();
-  for (const channel of Object.keys(handlers ?? {}) as (keyof ReturnType<
-    typeof createBusinessHandlers
-  >)[]) {
-    ipcMain.handle(channel, (event, ...args: unknown[]) => {
-      const result = dispatchBusiness(trusted(event), handlers, channel, args);
-      if (
-        result.ok &&
-        /^ot:(?:register|duty):(?:create|update|delete)$/.test(channel)
-      )
-        printing?.invalidate();
-      return result;
-    });
-  }
   for (const action of onlineLookupActions) {
-    ipcMain.handle(`ot:online-train:${action}`, (event, ...args: unknown[]) =>
-      dispatchOnlineLookup(trusted(event), event.sender.id, action, args),
+    ipcMain.handle(
+      `ot:online-train:${action}`,
+      async (event, ...args: unknown[]) => {
+        const authorized = trusted(event);
+        if (authorized) await credentialReady;
+        if (
+          permanentLookup &&
+          authorized &&
+          (action === "select-credential" || action === "clear-credential")
+        ) {
+          return trainCredential.status();
+        }
+        return dispatchOnlineLookup(
+          trusted(event),
+          event.sender.id,
+          action,
+          args,
+        );
+      },
     );
   }
   app.on("will-quit", () => {
@@ -225,6 +269,13 @@ async function start() {
   });
 
   await app.whenReady();
+  if (!smoke && permanentLookup) {
+    credentialReady = loadPortableGatewayToken(dirname(storage.root)).then(
+      (token) => {
+        if (token) trainCredential.configure(token);
+      },
+    );
+  }
   Menu.setApplicationMenu(null);
   const rendererSession = session.fromPartition("otta-desktop", {
     cache: false,
@@ -321,7 +372,22 @@ async function start() {
   });
   process.once("SIGINT", () => app.quit());
   process.once("SIGTERM", () => app.quit());
-  await openWindow(rendererSession, reopenDatabase);
+  const initialWindow = openWindow(rendererSession, reopenDatabase);
+  connect();
+  for (const channel of Object.keys(handlers ?? {}) as (keyof ReturnType<
+    typeof createBusinessHandlers
+  >)[]) {
+    ipcMain.handle(channel, (event, ...args: unknown[]) => {
+      const result = dispatchBusiness(trusted(event), handlers, channel, args);
+      if (
+        result.ok &&
+        /^ot:(?:register|duty):(?:create|update|delete)$/.test(channel)
+      )
+        printing?.invalidate();
+      return result;
+    });
+  }
+  await initialWindow;
 }
 
 void start().catch(showStartupError);

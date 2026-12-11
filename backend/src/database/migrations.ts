@@ -12,10 +12,13 @@ export interface Migration {
   sql: string;
 }
 
+import { continuousDutyMigration } from "./migrations/004-continuous-duty.js";
+
 const migrations: readonly Migration[] = [
   initialMigration,
   dutyCalculationMigration,
   printedDocumentsMigration,
+  continuousDutyMigration,
 ];
 
 export class DatabaseError extends Error {}

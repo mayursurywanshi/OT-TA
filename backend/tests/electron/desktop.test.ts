@@ -13,6 +13,7 @@ import { handleHealth } from "../../src/electron/ipc.js";
 import { assetPath } from "../../src/electron/protocol.js";
 import {
   descendant,
+  prepareLocalElectronProfile,
   prepareStorage,
   resolveStorage,
 } from "../../src/electron/storage.js";
@@ -154,4 +155,21 @@ describe("portable storage and desktop protocol", () => {
       "Unsafe storage directory.",
     );
   });
+});
+
+it("reuses a host-local Electron profile and refuses redirected profile directories", () => {
+  const host = mkdtempSync(join(tmpdir(), "otta-host-profile-"));
+  try {
+    const profile = prepareLocalElectronProfile(host);
+    expect(prepareLocalElectronProfile(host)).toBe(profile);
+    rmSync(profile, { recursive: true });
+    const redirected = join(host, "redirected");
+    mkdirSync(redirected);
+    symlinkSync(redirected, profile, "junction");
+    expect(() => prepareLocalElectronProfile(host)).toThrow(
+      "Unsafe local Electron profile.",
+    );
+  } finally {
+    rmSync(host, { recursive: true, force: true });
+  }
 });

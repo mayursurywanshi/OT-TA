@@ -5,7 +5,7 @@ import {
   realpathSync,
   rmdirSync,
 } from "node:fs";
-import { posix, win32 } from "node:path";
+import { join, posix, win32 } from "node:path";
 
 interface StorageLocation {
   platform: NodeJS.Platform;
@@ -54,9 +54,30 @@ export function resolveStorage(location: StorageLocation) {
   };
 }
 
+export function prepareLocalElectronProfile(localAppData: string) {
+  const parent = realpathSync(localAppData);
+  const directory = join(parent, "OT-TA-Runtime");
+  try {
+    mkdirSync(directory, { mode: 0o700 });
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "EEXIST"))
+      throw error;
+  }
+  const entry = lstatSync(directory);
+  const actual = realpathSync(directory);
+  const matches =
+    process.platform === "win32"
+      ? actual.toLowerCase() === directory.toLowerCase()
+      : actual === directory;
+  if (!entry.isDirectory() || entry.isSymbolicLink() || !matches)
+    throw new Error("Unsafe local Electron profile.");
+  return directory;
+}
+
 export function prepareStorage(
   storage: ReturnType<typeof resolveStorage>,
   packaged: boolean,
+  usePortableSession = true,
 ) {
   const path = process.platform === "win32" ? win32 : posix;
   const requireDirectory = (directory: string) => {
@@ -121,7 +142,7 @@ export function prepareStorage(
 
   for (const directory of [
     storage.profile,
-    storage.session,
+    ...(usePortableSession ? [storage.session] : []),
     storage.logs,
     storage.crashDumps,
   ]) {

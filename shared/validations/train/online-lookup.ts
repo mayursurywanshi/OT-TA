@@ -66,6 +66,7 @@ export const lookupErrorCode = z.enum([
 ]);
 export const lookupDiagnostic = z.strictObject({
   hop: z.enum(["gateway", "railcore"]),
+  httpStatus: z.number().int().min(400).max(599).optional(),
   reason: z.enum([
     "connection",
     "refused",
@@ -104,6 +105,7 @@ export const trainLookupResult = z.discriminatedUnion("kind", [
     actualCompleteness: z.enum(["complete", "partial", "unavailable"]),
     provider: z.string().regex(/^[a-z][a-z0-9-]{0,30}$/),
     retrievedAt: z.iso.datetime(),
+    sourceStale: z.literal(true).optional(),
     arrivalBoundaryReviewRequired: z.boolean(),
     arrivalDateReviewRequired: z.boolean(),
     arrivalAutoApplyAllowed: z.boolean(),

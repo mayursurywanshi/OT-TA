@@ -6,7 +6,7 @@ import "./print-register-page.css";
 
 export const paperWidth = 297;
 export const paperHeight = 210;
-export const printHeaderBands = [6, 6, 5, 8] as const;
+export const printHeaderBands = [5, 6, 6, 8] as const;
 export const employeeFieldWidths = [67, 54, 56, 48, 52] as const;
 
 const months = [
@@ -118,12 +118,7 @@ export function PrintRegisterPage({
   const fields = [
     ["Name", employee.name],
     ["Designation", employee.designation],
-    [
-      "PF/A/c or Ticket No.",
-      [employee.pfNumber, employee.accountOrTicketNumber]
-        .filter(Boolean)
-        .join(" / "),
-    ],
+    ["A/c or Ticket No.", employee.accountOrTicketNumber],
     ["Headquarters", employee.headquarters],
     ["Shed/Yard", employee.shedOrYard],
   ] as const;
@@ -167,24 +162,25 @@ export function PrintRegisterPage({
           style={{ width: `${paperWidth}mm`, minHeight: `${paperHeight}mm` }}
         >
           <header className="otta-print-header" ref={header}>
-            <div
-              className="otta-print-reference-band"
+            <p
+              className="otta-print-period"
               style={{ minHeight: `${printHeaderBands[0]}mm` }}
             >
+              Period {formatCivilDate(period.from)} To{" "}
+              {formatCivilDate(period.to)}
+            </p>
+            <div
+              className="otta-print-reference-band"
+              style={{ minHeight: `${printHeaderBands[1]}mm` }}
+            >
               <strong>S. C. Rly.</strong>
+              <p className="otta-print-pf">P.F. No. {employee.pfNumber}</p>
               <span>G.R. 9 / C and T. 432-B</span>
             </div>
-            <h2 style={{ minHeight: `${printHeaderBands[1]}mm` }}>
+            <h2 style={{ minHeight: `${printHeaderBands[2]}mm` }}>
               RUNNING STAFF HOURS OF DUTY REGISTER FOR THE MONTH OF
               {monthYear && ` ${monthYear}`}
             </h2>
-            <p
-              className="otta-print-period"
-              style={{ minHeight: `${printHeaderBands[2]}mm` }}
-            >
-              Duty Period: {formatCivilDate(period.from)} –{" "}
-              {formatCivilDate(period.to)}
-            </p>
             <dl
               className="otta-print-fields"
               style={{

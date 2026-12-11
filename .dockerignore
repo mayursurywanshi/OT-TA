@@ -157,6 +157,7 @@
 !backend/src/database/migrations/001-initial.ts
 !backend/src/database/migrations/002-duty-calculation.ts
 !backend/src/database/migrations/003-printed-documents.ts
+!backend/src/database/migrations/004-continuous-duty.ts
 !backend/src/electron/printing/document-history.ts
 !backend/src/electron/printing/documents-ipc.ts
 !backend/src/electron/printing/saved-document-viewer.ts
@@ -319,6 +320,7 @@ README.md
 **/*.[pP][dD][fF]
 
 **/.runtime
+**/.otta-dev
 
 **/packaging-output
 

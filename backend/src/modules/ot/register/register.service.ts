@@ -7,7 +7,7 @@ import {
   type UpdateRegister,
 } from "../../../../../shared/validations/ot/register.js";
 import { RegisterError, registerOperation } from "../common/ot.errors.js";
-import { recalculateDuties } from "../duty-entry/duty.calculation.js";
+import { recalculateConnectedDuties } from "../duty-entry/duty.calculation.js";
 import { createDutyRepository } from "../duty-entry/duty.repository.js";
 import { createRegisterRepository } from "./register.repository.js";
 
@@ -98,8 +98,11 @@ export function createRegisterService(database: DatabaseSync) {
           );
           if (period.from !== current.period.from && repository.hasDuty(id)) {
             const duties = createDutyRepository(database);
-            const register = duties.register(id)!;
-            recalculateDuties(duties, register);
+            recalculateConnectedDuties(
+              duties,
+              id,
+              duties.list(id).map((entry) => entry.continuousDutyId),
+            );
           }
           return updated;
         }),
@@ -110,7 +113,11 @@ export function createRegisterService(database: DatabaseSync) {
           requireRegister(id);
           if (!confirmed && repository.hasDuty(id))
             throw new RegisterError("REGISTER_DELETE_CONFIRMATION_REQUIRED");
+          const duties = createDutyRepository(database);
+          const groups = duties.list(id).map((entry) => entry.continuousDutyId);
           repository.delete(id);
+          if (groups.some(Boolean))
+            recalculateConnectedDuties(duties, id, groups);
         }),
       ),
   };

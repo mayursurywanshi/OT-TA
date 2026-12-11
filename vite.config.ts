@@ -18,6 +18,30 @@ export default defineConfig(({ command }) => {
       host: config.LISTEN_HOST,
       port: config.FRONTEND_PORT,
       strictPort: true,
+      fs: {
+        // The browser needs shared code and draft calculations, not the workspace.
+        allow: [
+          "./frontend",
+          "./shared",
+          "./backend/src/modules/ot/calculation",
+          "./node_modules",
+        ].map((directory) =>
+          fileURLToPath(new URL(directory, import.meta.url)),
+        ),
+        deny: [
+          ".env",
+          ".env.*",
+          "*.{crt,pem,key,p12,pfx,cer,der}",
+          ".npmrc",
+          ".yarnrc.yml",
+          "**/.git/**",
+          "**/.otta-dev/**",
+          "**/.runtime/**",
+          "**/packaging-output/**",
+          "*.{db,db3,sqlite,sqlite3}{,-*}",
+          "*.{pdf,PDF}",
+        ],
+      },
       proxy: {
         "^/api(?:/|$)": {
           target: `http://${config.BACKEND_HOST}:${config.BACKEND_PORT}`,

@@ -462,7 +462,11 @@ function RegisterSession({
                           : undefined,
                       content: (
                         <DutyEntryEditor
-                          key={editor.kind === "edit" ? editor.entry.id : "new"}
+                          key={
+                            editor.kind === "add"
+                              ? `blank-${editor.slot}`
+                              : editor.entry.id
+                          }
                           entries={entries}
                           registerId={register.id}
                           dates={dates}

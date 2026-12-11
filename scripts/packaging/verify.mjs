@@ -75,6 +75,7 @@ export const applicationPaths = [
   "dist/desktop/backend/src/database/migrations/001-initial.js",
   "dist/desktop/backend/src/database/migrations/002-duty-calculation.js",
   "dist/desktop/backend/src/database/migrations/003-printed-documents.js",
+  "dist/desktop/backend/src/database/migrations/004-continuous-duty.js",
   "dist/desktop/backend/src/modules/ot/common/ot.errors.js",
   "dist/desktop/backend/src/modules/ot/register/register.repository.js",
   "dist/desktop/backend/src/modules/ot/register/register.service.js",
@@ -109,6 +110,7 @@ export const applicationPaths = [
   "dist/desktop/shared/constants/application.js",
   "dist/desktop/shared/validations/health.js",
   "dist/frontend/index.html",
+  "dist/frontend/assets/indian-railways-logo.png",
 ];
 const isAsset = (name) =>
   /^dist\/frontend\/assets\/[\w-]+\.(js|css)$/.test(name);

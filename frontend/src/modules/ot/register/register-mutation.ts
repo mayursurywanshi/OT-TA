@@ -22,6 +22,14 @@ const conflictMessages: Record<string, string> = {
   POSSIBLE_IN_ROUTE_DUPLICATION:
     "This In Route contribution may duplicate a journey already in the register. Review both entries.",
   OUT_OF_PERIOD_DUTY: outsidePeriod,
+  INVALID_SAVED_JOURNEY_LINK:
+    "Select independent saved train journeys from this register with verified actual times.",
+  NO_ONGOING_DUTY:
+    "Start a duty without Sign Off before choosing Continue or Complete.",
+  INVALID_CONTINUOUS_DUTY:
+    "Check the order and actual timings of the linked trains. Complete the duty on its last train.",
+  CONTINUOUS_REGISTER_PERIOD_GAP:
+    "Use adjoining register periods for a continuous duty.",
   OUT_OF_PERIOD_ARRIVAL: outsidePeriod,
   AMBIGUOUS_IN_ROUTE_CLASSIFICATION:
     "Review the In Route classification and signing times. Use Partial Day for a partial interval or clear timings that conflict with a full transit day.",

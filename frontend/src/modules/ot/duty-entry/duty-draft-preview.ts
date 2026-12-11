@@ -11,6 +11,25 @@ export function previewDutyDraft(
   if (payload.kind !== "create" || !payload.parsed.success) return;
   const data = payload.parsed.data;
   const others = entries.filter(({ id }) => id !== entry?.id);
+  const closed = new Set(
+    others
+      .filter((item) => item.continuousComplete)
+      .map((item) => item.continuousDutyId),
+  );
+  const previous = others
+    .filter(
+      (item) =>
+        item.continuousDutyId &&
+        !closed.has(item.continuousDutyId) &&
+        item.dutyDate <= data.dutyDate,
+    )
+    .sort((a, b) => a.dutyDate.localeCompare(b.dutyDate) || a.order - b.order)
+    .at(-1);
+  const continuousDutyId =
+    data.continuousDutyId === "previous"
+      ? previous?.continuousDutyId
+      : data.continuousDutyId;
+  if (data.continuousDutyId === "previous" && !continuousDutyId) return;
   const entryId = entry?.id ?? Math.max(0, ...others.map(({ id }) => id)) + 1;
   let rowId = Math.max(
     0,
@@ -27,6 +46,8 @@ export function previewDutyDraft(
           entry?.order ?? Math.max(-1, ...others.map(({ order }) => order)) + 1,
         type: data.dutyType,
         dutyDate: data.dutyDate,
+        continuousDutyId,
+        continuousComplete: data.continuousComplete,
         description: data.description ?? null,
         inRouteClassification: data.inRouteClassification,
         train: {

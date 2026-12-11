@@ -122,7 +122,7 @@ export function validDutySelection(
 }
 
 function stationLabel(station: Entry["train"]["from"]) {
-  return [station.code, station.name].filter(Boolean).join(" · ");
+  return station.code ?? "";
 }
 
 function timing(
@@ -133,6 +133,7 @@ function timing(
   rowDate: string,
   journey: boolean,
   paper: boolean,
+  showDate = true,
 ) {
   const dateTime = value ?? alternate;
   const clock = formatClock(dateTime);
@@ -146,7 +147,7 @@ function timing(
       aria-label={paper ? formatCivilDateTime(dateTime) : detail}
     >
       {clock}
-      {date !== rowDate && (
+      {showDate && date !== rowDate && (
         <Box
           component="span"
           sx={{
@@ -317,8 +318,20 @@ export function rowValues(
           paper,
         ),
     useProjection
-      ? projectedTime(projection?.arrival, "recorded")
+      ? projectedValue(projection?.arrival, (value) =>
+          timing(
+            value,
+            null,
+            "recorded",
+            "",
+            row.dutyDate,
+            journey,
+            paper,
+            false,
+          ),
+        )
       : first &&
+        t.actualArrivalAt &&
         timing(
           t.recordedArrivalAt,
           t.actualArrivalAt,
@@ -327,6 +340,7 @@ export function rowValues(
           row.dutyDate,
           journey,
           paper,
+          false,
         ),
     useProjection
       ? projectedTime(projection?.signOn, "effective")

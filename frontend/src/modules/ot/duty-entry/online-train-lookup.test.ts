@@ -6,7 +6,11 @@ import type {
   TrainLookupResult,
 } from "../../../../../shared/types/train/online-lookup.js";
 import { createOnlineLookupApi } from "../../train/common/online-lookup-api.js";
-import { OnlineTrainLookup, trainSuggestions } from "./online-train-lookup.js";
+import {
+  OnlineTrainLookup,
+  trainLookupReceipt,
+  trainSuggestions,
+} from "./online-train-lookup.js";
 import { scheduleTrainLookup } from "./use-online-train-lookup.js";
 import { dailyDefaults, dailyDraft } from "./daily-duty-data.js";
 
@@ -313,4 +317,102 @@ it("withholds unconfirmed actuals from a short-terminated train", () => {
   expect(
     trainSuggestions({ ...found, status: "short-terminated" }),
   ).not.toHaveProperty("actualDepartureAt");
+});
+
+it("keeps verified endpoints and schedules for stale live and cancelled reports", () => {
+  expect(trainLookupReceipt(found)).toBe(
+    "Retrieved 08/12/2026 15:40 IST. Completed journey. These are historical timings.",
+  );
+  for (const status of ["running", "cancelled"] as const) {
+    const patch = trainSuggestions({ ...found, status, sourceStale: true });
+    expect(patch).toMatchObject({
+      fromStationCode: found.origin.code,
+      toStationCode: found.destination.code,
+      scheduledDepartureAt: found.scheduledDeparture?.at,
+      scheduledArrivalAt: found.scheduledArrival?.at,
+    });
+    expect(patch).not.toHaveProperty("actualDepartureAt");
+    expect(patch).not.toHaveProperty("actualArrivalAt");
+  }
+});
+
+it("keeps reported historical actuals for completed journeys despite live freshness", () => {
+  expect(trainSuggestions({ ...found, sourceStale: true })).toEqual(
+    trainSuggestions(found),
+  );
+});
+
+it("starts a pending lookup immediately and only once when Enter is repeated", async () => {
+  vi.useFakeTimers();
+  const bridge = bridgeMock();
+  const publish = vi.fn();
+  const lookup = scheduleTrainLookup(
+    createOnlineLookupApi(bridge),
+    identity,
+    publish,
+  );
+  lookup.start();
+  lookup.start();
+  expect(bridge.lookup).toHaveBeenCalledOnce();
+  expect(publish).toHaveBeenCalledWith({ kind: "loading" });
+  await vi.advanceTimersByTimeAsync(500);
+  expect(bridge.lookup).toHaveBeenCalledOnce();
+});
+
+it("waits for each row's Enter and matches different dates and trains even when replies arrive out of order", async () => {
+  vi.useFakeTimers();
+  const bridge = bridgeMock();
+  const second = { trainNumber: "17057", originServiceDate: "2026-12-01" };
+  const secondResult = {
+    ...found,
+    ...second,
+    origin: { ...found.origin, code: "CSMT" },
+    scheduledDeparture: {
+      at: "2026-12-01T21:30",
+      basis: "dated-schedule" as const,
+    },
+    actualDeparture: null,
+    actualArrival: null,
+  };
+  let resolveFirst!: (result: typeof found) => void;
+  bridge.lookup
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFirst = resolve;
+        }),
+    )
+    .mockResolvedValueOnce(secondResult);
+  const api = createOnlineLookupApi(bridge);
+  const firstPublish = vi.fn();
+  const secondPublish = vi.fn();
+  const first = scheduleTrainLookup(api, identity, firstPublish, null);
+  const next = scheduleTrainLookup(api, second, secondPublish, null);
+
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(bridge.lookup).not.toHaveBeenCalled();
+  first.start();
+  next.start();
+  next.start();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(bridge.lookup.mock.calls.map(([query]) => query)).toEqual([
+    { ...identity, requestId: expect.any(String) },
+    { ...second, requestId: expect.any(String) },
+  ]);
+  expect(bridge.lookup.mock.calls[0]?.[0].requestId).not.toBe(
+    bridge.lookup.mock.calls[1]?.[0].requestId,
+  );
+  expect(secondPublish).toHaveBeenLastCalledWith(secondResult);
+  expect(trainSuggestions(secondResult)).toMatchObject({
+    fromStationCode: "CSMT",
+    scheduledDepartureAt: "2026-12-01T21:30",
+  });
+  expect(trainSuggestions(secondResult)).not.toHaveProperty(
+    "actualDepartureAt",
+  );
+  expect(firstPublish).toHaveBeenCalledOnce();
+  resolveFirst(found);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(firstPublish).toHaveBeenLastCalledWith(found);
+  expect(secondPublish).toHaveBeenLastCalledWith(secondResult);
 });

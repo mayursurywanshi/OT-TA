@@ -7,6 +7,7 @@ import { createApp } from "./app.js";
 import { loadEnvironment } from "./config/environment.js";
 import { initializeDatabase } from "./database/connection.js";
 import { developmentDatabasePath } from "./database/location.js";
+import { registerWebLookupRoutes } from "./modules/train/online-lookup/web-lookup.routes.js";
 import { safeDatabaseError } from "./database/migrations.js";
 
 // Only an explicit launch-time choice may authorize native storage. Loading
@@ -87,6 +88,8 @@ try {
     handler = handle;
     return listener;
   });
+  if (config.LISTEN_HOST === "127.0.0.1" && config.NODE_ENV === "development")
+    registerWebLookupRoutes(server, databaseRoot, config.FRONTEND_PORT);
   await server.ready();
   dispatch = handler;
   server.log.info("Backend listening and database ready.");

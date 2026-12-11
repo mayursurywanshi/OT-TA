@@ -8,9 +8,10 @@ import { prepareStorage, type resolveStorage } from "./storage.js";
 export function openDesktopDatabase(
   storage: ReturnType<typeof resolveStorage>,
   packaged: boolean,
+  storagePrepared = false,
 ) {
   try {
-    prepareStorage(storage, packaged);
+    if (!storagePrepared) prepareStorage(storage, packaged);
     try {
       mkdirSync(storage.data, { mode: 0o700 });
     } catch (error) {

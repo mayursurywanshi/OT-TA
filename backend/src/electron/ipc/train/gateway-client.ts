@@ -67,7 +67,13 @@ export function createGatewayLookupRunner(
     const fail = (
       code: TrainLookupErrorCode,
       reason: TrainLookupDiagnostic["reason"],
-    ) => lookupError(code, { hop: "gateway", reason });
+      httpStatus?: number,
+    ) =>
+      lookupError(code, {
+        hop: "gateway",
+        reason,
+        ...(httpStatus && { httpStatus }),
+      });
     let responseReceived = false;
     try {
       const response = await fetcher(endpoint, {
@@ -96,7 +102,13 @@ export function createGatewayLookupRunner(
         if (response.status === 407) return fail("offline", "proxy");
         if (response.status === 504) return fail("timeout", "timeout");
         if (response.status === 429) return lookupError("busy");
-        return fail("provider-unavailable", "http");
+        return fail(
+          "provider-unavailable",
+          "http",
+          response.status >= 400 && response.status <= 599
+            ? response.status
+            : undefined,
+        );
       }
       if (
         response.headers
@@ -131,7 +143,9 @@ export function createGatewayLookupRunner(
         if (
           result.data.kind !== "error" ||
           result.data.code === "cancelled" ||
-          result.data.code === "busy"
+          result.data.code === "busy" ||
+          result.data.code === "quota" ||
+          result.data.code === "rate-limited"
         )
           return result.data;
         const reason =

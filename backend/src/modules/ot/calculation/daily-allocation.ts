@@ -40,6 +40,8 @@ export type OtherDutyContribution =
     };
 
 export interface DailyAllocationInput extends DutyDurationInput {
+  readonly coverage?: DutyDurationInput;
+  readonly includeDates?: readonly CivilDate[];
   readonly journeyId: number;
   readonly trainNumber: string | null;
   readonly fromStation: Readonly<StationDetails>;
@@ -156,7 +158,7 @@ function eventCell<T>(
     : cell(value);
 }
 
-function allocateMinutes(input: DailyAllocationInput, total: number | null) {
+function allocateMinutes(input: DutyDurationInput, total: number | null) {
   const allocations = new Map<CivilDate, number>();
   const { effectiveSignOnAt: on, effectiveSignOffAt: off } = input;
   if (on === null || off === null || total === null) return allocations;
@@ -235,7 +237,8 @@ function associateRows(
 export function allocateDailyDuty(
   input: DailyAllocationInput,
 ): DailyAllocationResult {
-  const total = calculateDutyDuration(input);
+  const coverage = input.coverage ?? input;
+  const total = calculateDutyDuration(coverage);
   if (!total.ok) return total;
   if (!isId(input.journeyId)) return { ok: false, code: "INVALID_JOURNEY_ID" };
   const { id, from, to } = input.registerPeriod;
@@ -251,8 +254,11 @@ export function allocateDailyDuty(
   }
 
   const issues: DailyAllocationIssue[] = [];
-  const allocations = allocateMinutes(input, total.dutyMinutes);
-  const dateSet = new Set(allocations.keys());
+  const allocations = allocateMinutes(coverage, total.dutyMinutes);
+  const dateSet = new Set([
+    ...allocations.keys(),
+    ...(input.includeDates ?? []),
+  ]);
   const departureDate = dateOf(input.recordedDepartureAt);
   const arrivalDate = dateOf(input.recordedArrivalAt);
   const actualArrivalDate = dateOf(input.actualArrivalAt);
@@ -327,14 +333,17 @@ export function allocateDailyDuty(
       contribution.from > contribution.to
     )
       return { ok: false, code: "INVALID_OTHER_CONTRIBUTION" };
-    if (input.effectiveSignOnAt !== null && input.effectiveSignOffAt !== null) {
+    if (
+      coverage.effectiveSignOnAt !== null &&
+      coverage.effectiveSignOffAt !== null
+    ) {
       const overlap =
         Math.min(
-          toCivilMinutes(input.effectiveSignOffAt),
+          toCivilMinutes(coverage.effectiveSignOffAt),
           toCivilMinutes(contribution.to),
         ) -
         Math.max(
-          toCivilMinutes(input.effectiveSignOnAt),
+          toCivilMinutes(coverage.effectiveSignOnAt),
           toCivilMinutes(contribution.from),
         );
       if (overlap > 0)
@@ -381,16 +390,21 @@ export function allocateDailyDuty(
           : "train-duty",
       trainNumber: cell(input.trainNumber),
       fromStation: eventCell(
-        departureDate === null ? null : fromStation,
+        fromStation,
         date,
-        departureDate ?? signOnDate,
+        departureDate ?? signOnDate ?? input.includeDates?.[0] ?? null,
       ),
       toStation: arrivalCellUnresolved
         ? { state: "unresolved", value: null }
         : eventCell(
-            arrivalEventDate === null ? null : toStation,
+            toStation,
             date,
-            arrivalEventDate ?? signOffDate,
+            arrivalEventDate ??
+              departureDate ??
+              signOnDate ??
+              signOffDate ??
+              input.includeDates?.[0] ??
+              null,
           ),
       departure: eventCell(
         input.recordedDepartureAt,

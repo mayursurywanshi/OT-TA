@@ -3,7 +3,12 @@ import type {
   CalendarDutyRow,
   DutyEntry,
 } from "../../../../../shared/types/ot/duty-entry.js";
-import { isCivilDate, nextMidnight } from "./civil-time.js";
+import {
+  isCivilDate,
+  isCivilDateTime,
+  nextMidnight,
+  signedCivilMinutes,
+} from "./civil-time.js";
 import {
   allocateDailyDuty,
   type DailyAllocationInput,
@@ -45,6 +50,8 @@ export interface RegisterDutySnapshot extends Readonly<
   };
   readonly timings: JourneyTimingInput;
   readonly overrides: Readonly<DutyEntry["overrides"]>;
+  readonly continuousDutyId?: string | null;
+  readonly continuousComplete?: boolean | null;
   readonly inRouteClassification?:
     "full-transit-day" | "partial-day" | "unknown";
 }
@@ -54,6 +61,7 @@ export interface RegisterCalculationInput {
   readonly openingBalanceMinutes?: number;
   readonly entries: readonly RegisterDutySnapshot[];
   readonly rows: readonly PhysicalRow[];
+  readonly otherContinuousEntries?: readonly RegisterDutySnapshot[];
 }
 
 type IssueDetail =
@@ -75,6 +83,7 @@ type IssueDetail =
         | "INVALID_REGISTER"
         | "INVALID_OR_DUPLICATE_ENTRY"
         | "INVALID_OR_DUPLICATE_ROW"
+        | "INVALID_CONTINUOUS_DUTY"
         | "INCOMPLETE_DUTY"
         | "DUPLICATE_JOURNEY_CONTRIBUTION"
         | "OUT_OF_PERIOD_DUTY"
@@ -172,6 +181,7 @@ type Prepared = {
   readonly timing: RecordedTimings | null;
   readonly signing: TrainSigning | null;
   readonly special: SpecialDutyInput | null;
+  readonly coverage?: DutyDurationInput;
 };
 
 function prepare(
@@ -236,6 +246,8 @@ function calculateEntry(
   return allocateDailyDuty({
     ...timing,
     ...signing,
+    includeDates: [entry.dutyDate],
+    ...(item.coverage && { coverage: item.coverage }),
     journeyId: entry.id,
     registerPeriod,
     trainNumber: entry.train.number,
@@ -267,7 +279,7 @@ function contribution(
       to: nextMidnight(from),
     };
   }
-  let signing: DutyDurationInput | null = item.signing;
+  let signing: DutyDurationInput | null = item.coverage ?? item.signing;
   if ("signing" in result) {
     signing = result.signing;
     if (item.entry.type === "MAINTENANCE")
@@ -283,6 +295,173 @@ function contribution(
     from: signing.effectiveSignOnAt,
     to: signing.effectiveSignOffAt,
   };
+}
+
+// Timings identify candidates. A calculated overlap alone cannot confirm duty.
+export function previousTrainForDuty(
+  entries: readonly DutyEntry[],
+  departure: string | null | undefined,
+) {
+  if (!isCivilDateTime(departure)) return;
+  return entries
+    .filter((entry) => {
+      const start =
+        entry.timings.actualDepartureAt ?? `${entry.dutyDate}T00:00`;
+      return start < departure;
+    })
+    .sort(
+      (left, right) =>
+        (
+          right.timings.actualDepartureAt ?? `${right.dutyDate}T00:00`
+        ).localeCompare(
+          left.timings.actualDepartureAt ?? `${left.dutyDate}T00:00`,
+        ) ||
+        right.order - left.order ||
+        right.id - left.id,
+    )[0];
+}
+
+function inferredSignOff(entry: DutyEntry) {
+  const timing = calculateJourneyTimings(entry.timings);
+  if (!timing.ok) return null;
+  const signing = calculateJourneySigning({
+    ...timing,
+    manualSignOnAt: entry.overrides.signOnAt,
+    manualSignOffAt: entry.overrides.signOffAt,
+  });
+  return signing.ok ? signing.effectiveSignOffAt : null;
+}
+
+function precedingIndependentJourneys(
+  entries: readonly DutyEntry[],
+  last: DutyEntry,
+): DutyEntry[] {
+  const sequence = [last];
+  let following = last;
+  while (!following.overrides.signOnAt) {
+    const departure = following.timings.actualDepartureAt;
+    if (!departure) break;
+    const prior = previousTrainForDuty(entries, departure);
+    if (
+      !prior ||
+      prior.type !== "TRAIN_DUTY" ||
+      prior.continuousDutyId ||
+      prior.overrides.signOffAt ||
+      !prior.timings.actualDepartureAt
+    )
+      break;
+
+    // Scheduled arrival can bound a proposal when actual arrival is unknown.
+    // It is never used as an actual timing or to allocate duty hours.
+    const arrival =
+      prior.timings.actualArrivalAt ?? prior.timings.scheduledArrivalAt;
+    const lastKnownDate = (arrival ?? prior.timings.actualDepartureAt).slice(
+      0,
+      10,
+    );
+    const gap = signedCivilMinutes(departure, inferredSignOff(prior));
+    if (
+      (arrival && arrival > departure) ||
+      (lastKnownDate !== departure.slice(0, 10) && !(gap !== null && gap < 60))
+    )
+      break;
+
+    sequence.unshift(prior);
+    following = prior;
+  }
+  return sequence;
+}
+
+export function continuousDutyCandidate(
+  entries: readonly DutyEntry[],
+  departure: string | null | undefined,
+  manualSignOn: string | null | undefined,
+) {
+  if (manualSignOn || !isCivilDateTime(departure)) return;
+  const previous = previousTrainForDuty(entries, departure);
+  if (
+    !previous ||
+    previous.type !== "TRAIN_DUTY" ||
+    !previous.timings.actualDepartureAt ||
+    (previous.timings.actualArrivalAt !== null &&
+      previous.timings.actualArrivalAt > departure) ||
+    previous.overrides.signOffAt ||
+    previous.continuousComplete === true
+  )
+    return;
+  if (
+    previous.continuousDutyId &&
+    entries.some(
+      (entry) =>
+        entry.id !== previous.id &&
+        entry.continuousDutyId === previous.continuousDutyId &&
+        (entry.timings.actualDepartureAt ?? entry.dutyDate) >
+          previous.timings.actualDepartureAt!,
+    )
+  )
+    return;
+  if (previous.continuousDutyId && previous.continuousComplete === false)
+    return { kind: "open" as const, previous };
+  const signOff = inferredSignOff(previous);
+  const gap = signedCivilMinutes(departure, signOff);
+  const overlap = gap !== null && gap < 60;
+  const provisional =
+    previous.continuousDutyId &&
+    previous.continuousComplete === null &&
+    departure.slice(0, 10) <=
+      nextMidnight(
+        previous.timings.actualArrivalAt ?? previous.timings.actualDepartureAt,
+      ).slice(0, 10);
+  if (overlap || provisional)
+    return {
+      kind: "confirm" as const,
+      previous,
+      previousJourneys: previous.continuousDutyId
+        ? [previous]
+        : precedingIndependentJourneys(entries, previous),
+    };
+}
+
+// Recover a saved sequence ending at the selected train. Stop at an explicit
+// signing boundary, a genuine overlap, or a non-train entry.
+export function savedContinuousDutyCandidate(
+  entries: readonly DutyEntry[],
+  last: DutyEntry,
+) {
+  if (
+    last.type !== "TRAIN_DUTY" ||
+    last.continuousDutyId ||
+    !last.timings.actualArrivalAt
+  )
+    return [];
+  const sequence: DutyEntry[] = [last];
+  let following = last;
+  let confirmedCandidate: DutyEntry[] = [];
+  while (following.timings.actualDepartureAt && !following.overrides.signOnAt) {
+    const prior = previousTrainForDuty(
+      entries,
+      following.timings.actualDepartureAt,
+    );
+    if (
+      !prior ||
+      prior.type !== "TRAIN_DUTY" ||
+      prior.continuousDutyId ||
+      !prior.timings.actualDepartureAt ||
+      (prior.timings.actualArrivalAt !== null &&
+        prior.timings.actualArrivalAt > following.timings.actualDepartureAt) ||
+      prior.overrides.signOffAt
+    )
+      break;
+    sequence.unshift(prior);
+    const signOff = inferredSignOff(prior);
+    const gap = signedCivilMinutes(
+      following.timings.actualDepartureAt,
+      signOff,
+    );
+    if (gap !== null && gap < 60) confirmedCandidate = [...sequence];
+    following = prior;
+  }
+  return confirmedCandidate;
 }
 
 export function isIncompleteCalculationIssue(
@@ -394,10 +573,139 @@ export function calculateRegister(
     return result(null, null);
   }
 
+  const groups = new Map<string, RegisterDutySnapshot[]>();
+  const localGroups = new Set(
+    entries.map((entry) => entry.continuousDutyId).filter(Boolean),
+  );
+  for (const entry of [
+    ...entries,
+    ...(input.otherContinuousEntries ?? []).filter(
+      (entry) => !entryIds.has(entry.id),
+    ),
+  ]) {
+    const group = entry.continuousDutyId;
+    if (!group || !localGroups.has(group)) continue;
+    const existing = groups.get(group);
+    if (existing) existing.push(entry);
+    else groups.set(group, [entry]);
+  }
+  const windows = new Map<
+    number,
+    {
+      on: boolean;
+      off: boolean;
+      coverage: DutyDurationInput;
+      openDate: string | null;
+    }
+  >();
+  for (const group of groups.values()) {
+    const items = group
+      .map((entry) => prepare(entry, register, [], issues))
+      .filter((item): item is Prepared => item !== null);
+    const departure = (item: Prepared) =>
+      item.timing?.recordedDepartureAt ?? `${item.entry.dutyDate}T23:59`;
+    items.sort(
+      (a, b) =>
+        departure(a).localeCompare(departure(b)) ||
+        a.entry.order - b.entry.order ||
+        a.entry.id - b.entry.id,
+    );
+    function handoff(previous: Prepared, following: Prepared) {
+      const nextDeparture = following.timing?.recordedDepartureAt;
+      const previousArrival = previous.entry.timings.actualArrivalAt;
+      if (!nextDeparture || !previousArrival) return nextDeparture;
+      const day = nextDeparture.slice(0, 10);
+      return previousArrival.slice(0, 10) < day
+        ? `${day}T00:00`
+        : nextDeparture;
+    }
+    const last = items.at(-1);
+    const end =
+      last &&
+      (last.entry.continuousComplete === true ||
+        last.entry.continuousComplete === null)
+        ? last.signing?.effectiveSignOffAt
+        : null;
+    const openDate =
+      !end && last
+        ? (last.entry.timings.actualArrivalAt ?? departure(last)).slice(0, 10)
+        : null;
+    const periodStart = `${register.from}T00:00`;
+    const periodEnd = nextMidnight(`${register.to}T00:00`);
+    for (const [index, item] of items.entries()) {
+      const next = items[index + 1];
+      const arrival = item.entry.timings.actualArrivalAt;
+      const nextDeparture = next?.timing?.recordedDepartureAt;
+      if (
+        !item.signing ||
+        (index === 0 &&
+          item.signing.effectiveSignOnAt &&
+          item.timing?.recordedDepartureAt &&
+          item.signing.effectiveSignOnAt > item.timing.recordedDepartureAt) ||
+        (item.entry.continuousComplete && (item !== last || !end)) ||
+        (next &&
+          (!item.timing?.recordedDepartureAt ||
+            !nextDeparture ||
+            (arrival !== null && arrival > nextDeparture))) ||
+        (end &&
+          (!item.timing?.recordedDepartureAt ||
+            (item === last && (!arrival || end < arrival))))
+      ) {
+        issues.push({
+          stage: "allocation",
+          entryId: item.entry.id,
+          detail: { code: "INVALID_CONTINUOUS_DUTY" },
+        });
+      }
+      const previous = items[index - 1];
+      const from = !previous
+        ? item.signing?.effectiveSignOnAt
+        : previous.entry.registerId !== item.entry.registerId
+          ? periodStart
+          : handoff(previous, item);
+      const to =
+        (next && handoff(item, next)) ??
+        end ??
+        arrival ??
+        item.timing?.recordedDepartureAt;
+      windows.set(item.entry.id, {
+        on: index === 0,
+        off: item === last && !!end,
+        openDate,
+        coverage: {
+          effectiveSignOnAt: from
+            ? from < periodStart
+              ? periodStart
+              : from
+            : null,
+          effectiveSignOffAt: to ? (to > periodEnd ? periodEnd : to) : null,
+        },
+      });
+    }
+  }
   const ordered = [...entries].sort((a, b) => a.order - b.order || a.id - b.id);
   const prepared = ordered.flatMap((entry) => {
     const existing = rowsByEntry.get(entry.id) ?? [];
-    const item = prepare(entry, register, existing, issues);
+    let item = prepare(entry, register, existing, issues);
+    const window = windows.get(entry.id);
+    if (item?.signing && window)
+      item = {
+        ...item,
+        coverage: window.coverage,
+        signing: {
+          ...item.signing,
+          calculatedSignOnAt: window.on
+            ? item.signing.calculatedSignOnAt
+            : null,
+          effectiveSignOnAt: window.on ? item.signing.effectiveSignOnAt : null,
+          calculatedSignOffAt: window.off
+            ? item.signing.calculatedSignOffAt
+            : null,
+          effectiveSignOffAt: window.off
+            ? item.signing.effectiveSignOffAt
+            : null,
+        },
+      };
     if (!item) {
       unmatchedRows.push(...existing);
       return [];
@@ -469,7 +777,7 @@ export function calculateRegister(
       ...allocation.inPeriod,
     ];
     const incomplete =
-      calculatedDutyMinutes === null ||
+      (!entry.continuousDutyId && calculatedDutyMinutes === null) ||
       allocation.issues.some(
         ({ code }) => code === "MAINTENANCE_BASE_INTERVAL_UNAVAILABLE",
       );
@@ -598,6 +906,52 @@ export function calculateRegister(
     );
   });
   const entryMap = new Map(entries.map((entry) => [entry.id, entry]));
+  const groupedRows = new Map<string, number[]>();
+  for (const [index, row] of calculatedRows.entries()) {
+    const id = entryMap.get(row.dutyEntryId)?.continuousDutyId;
+    if (!id) continue;
+    const key = `${id}:${row.date}`;
+    const existing = groupedRows.get(key);
+    if (existing) existing.push(index);
+    else groupedRows.set(key, [index]);
+  }
+  // Journey rows keep their events, but only the last physical row owns the day.
+  for (const indexes of groupedRows.values()) {
+    const lastIndex = indexes.at(-1)!;
+    const final = calculatedRows[lastIndex]!;
+    const openDate = windows.get(final.dutyEntryId)?.openDate;
+    const manual = indexes
+      .map((index) => calculatedRows[index]!.overrides.dutyMinutes)
+      .filter((minutes) => minutes !== null);
+    if (manual.length > 1)
+      issues.push({
+        stage: "allocation",
+        entryId: final.dutyEntryId,
+        detail: { code: "INVALID_CONTINUOUS_DUTY" },
+      });
+    const total = indexes.reduce(
+      (sum, index) => sum + (calculatedRows[index]!.calculatedDutyMinutes ?? 0),
+      0,
+    );
+    for (const index of indexes) {
+      const row = calculatedRows[index]!;
+      const dutyState =
+        index !== lastIndex
+          ? "not-applicable"
+          : openDate && row.date >= openDate
+            ? "unknown"
+            : "allocated";
+      calculatedRows[index] = {
+        ...row,
+        dutyState,
+        calculatedDutyMinutes: dutyState === "allocated" ? total : null,
+        overrides: {
+          ...row.overrides,
+          dutyMinutes: index === lastIndex ? (manual[0] ?? null) : null,
+        },
+      };
+    }
+  }
   const unsafe = issues.some(
     (issue) => !isIncompleteCalculationIssue(issue, entries),
   );

@@ -16,6 +16,7 @@ export function ConfirmationDialog({
   cancelLabel = "Cancel",
   destructive = false,
   onCancel,
+  onDismiss,
   onConfirm,
   onExited,
 }: {
@@ -26,6 +27,7 @@ export function ConfirmationDialog({
   cancelLabel?: string;
   destructive?: boolean;
   onCancel: () => void;
+  onDismiss?: () => void;
   onConfirm: () => void;
   onExited?: () => void;
 }) {
@@ -34,7 +36,7 @@ export function ConfirmationDialog({
   return (
     <Dialog
       open={open}
-      onClose={onCancel}
+      onClose={onDismiss ?? onCancel}
       aria-labelledby={titleId}
       aria-describedby={messageId}
       slotProps={{ transition: { onExited } }}

@@ -12,6 +12,7 @@ export function createWindow(preload: string, session: Session) {
     minHeight: 520,
     resizable: true,
     show: false,
+    backgroundColor: "#ffffff",
     autoHideMenuBar: true,
     webPreferences: {
       preload,
@@ -31,6 +32,11 @@ export function createWindow(preload: string, session: Session) {
   window.webContents.on("will-redirect", (event) => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.on("page-title-updated", (event) => event.preventDefault());
-  window.once("ready-to-show", () => window.show());
+  const reveal = () => {
+    if (!window.isDestroyed() && !window.isVisible()) window.show();
+  };
+  // DOM readiness avoids waiting for Chromium's offscreen first-paint signal.
+  window.webContents.once("dom-ready", reveal);
+  window.once("ready-to-show", reveal);
   return { window, loaded: window.loadURL(appUrl) };
 }

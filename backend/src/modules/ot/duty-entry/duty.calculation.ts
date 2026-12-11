@@ -1,3 +1,4 @@
+import { nextMidnight } from "../calculation/civil-time.js";
 import {
   calculateRegister,
   isIncompleteCalculationIssue,
@@ -23,9 +24,13 @@ function blockingIssues(result: RegisterCalculationResult, entries: Entry[]) {
   );
 }
 
-function compute(register: Register, entries: Entry[]) {
+function compute(
+  register: Register,
+  entries: Entry[],
+  otherContinuousEntries: readonly import("../../../../../shared/types/ot/duty-entry.js").DutyEntry[],
+) {
   const rows = entries.flatMap((entry) => entry.rows);
-  return calculateRegister({ register, entries, rows });
+  return calculateRegister({ register, entries, rows, otherContinuousEntries });
 }
 
 export function recalculateDuties(
@@ -34,7 +39,8 @@ export function recalculateDuties(
   removedRows: readonly StoredDutyRow[] = [],
 ) {
   const entries = repo.list(register.id);
-  let result = compute(register, entries);
+  const groupEntries = repo.continuousEntries();
+  let result = compute(register, entries, groupEntries);
   const obsolete = entries
     .flatMap((entry) => entry.rows)
     .filter(
@@ -57,6 +63,7 @@ export function recalculateDuties(
         ...entry,
         rows: entry.rows.filter(({ id }) => !ids.has(id)),
       })),
+      groupEntries,
     );
   }
   const conflicts = blockingIssues(result, entries);
@@ -120,8 +127,14 @@ export function recalculateDuties(
   repo.markManaged(register.id);
 }
 
-export function dutyReadModel(register: Register, entries: Entry[]) {
-  const result = register.managed ? compute(register, entries) : null;
+export function dutyReadModel(
+  register: Register,
+  entries: Entry[],
+  groupEntries: ReturnType<Repository["continuousEntries"]> = [],
+) {
+  const result = register.managed
+    ? compute(register, entries, groupEntries)
+    : null;
   const status = !result
     ? "legacy"
     : result.persistencePlan
@@ -147,14 +160,12 @@ export function dutyReadModel(register: Register, entries: Entry[]) {
         calculatedSignOffAt: signing
           ? signing.calculatedSignOffAt
           : entry.timings.calculatedSignOffAt,
-        effectiveSignOnAt:
-          signing?.effectiveSignOnAt ??
-          entry.overrides.signOnAt ??
-          entry.timings.calculatedSignOnAt,
-        effectiveSignOffAt:
-          signing?.effectiveSignOffAt ??
-          entry.overrides.signOffAt ??
-          entry.timings.calculatedSignOffAt,
+        effectiveSignOnAt: signing
+          ? signing.effectiveSignOnAt
+          : (entry.overrides.signOnAt ?? entry.timings.calculatedSignOnAt),
+        effectiveSignOffAt: signing
+          ? signing.effectiveSignOffAt
+          : (entry.overrides.signOffAt ?? entry.timings.calculatedSignOffAt),
         closingProgressiveMinutes: result?.closingProgressiveMinutes ?? null,
       },
       rows: entry.rows.map((row) => {
@@ -192,4 +203,53 @@ export function dutyReadModel(register: Register, entries: Entry[]) {
       }),
     };
   });
+}
+
+export function recalculateConnectedDuties(
+  repo: Repository,
+  registerId: number,
+  groups: readonly (string | null | undefined)[],
+  removedRows: Parameters<typeof recalculateDuties>[2] = [],
+) {
+  const requireRegister = (id: number) => {
+    const register = repo.register(id);
+    if (!register) throw new RegisterError("REGISTER_NOT_FOUND");
+    return register;
+  };
+  const ids = new Set(repo.register(registerId) ? [registerId] : []);
+  const entries = groups.some(Boolean) ? repo.continuousEntries() : [];
+  for (const group of new Set(groups.filter(Boolean))) {
+    // A register mutation must also recalculate the other side of the duty.
+    const periods = [
+      ...new Set(
+        entries
+          .filter((entry) => entry.continuousDutyId === group)
+          .map((entry) => entry.registerId),
+      ),
+    ]
+      .map(requireRegister)
+      .sort((a, b) => a.from.localeCompare(b.from));
+    for (const [index, period] of periods.entries()) {
+      const previous = periods[index - 1];
+      if (
+        previous &&
+        nextMidnight(`${previous.to}T00:00`).slice(0, 10) !== period.from
+      ) {
+        throw new RegisterError("DUTY_CALCULATION_CONFLICT", [
+          {
+            stage: "allocation",
+            entryId: null,
+            detail: { code: "CONTINUOUS_REGISTER_PERIOD_GAP" },
+          },
+        ]);
+      }
+      ids.add(period.id);
+    }
+  }
+  for (const id of ids)
+    recalculateDuties(
+      repo,
+      requireRegister(id),
+      id === registerId ? removedRows : [],
+    );
 }

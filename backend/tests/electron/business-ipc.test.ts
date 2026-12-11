@@ -245,7 +245,7 @@ describe("isolated desktop database lifecycle", () => {
     const storage = resolve(root);
     const first = openDesktopDatabase(storage, true);
     try {
-      expect(databaseHealth(first)).toEqual({ version: 3, latestVersion: 3 });
+      expect(databaseHealth(first)).toEqual({ version: 4, latestVersion: 4 });
       expect(
         createBusinessHandlers(first)["ot:register:create"]([
           { periodFrom: "2026-12-01" },
@@ -336,7 +336,7 @@ it("runs the offline smoke fixture against real isolated SQLite business handler
         db.close();
         db = initializeDatabase(filename);
         handlers = createBusinessHandlers(db);
-        expect(databaseHealth(db).version).toBe(3);
+        expect(databaseHealth(db).version).toBe(4);
         expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
         reopens++;
       },

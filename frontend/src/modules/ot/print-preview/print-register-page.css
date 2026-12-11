@@ -22,12 +22,16 @@
 }
 
 .otta-print-reference-band {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
   align-items: start;
   font-weight: bold;
   font-size: 8pt;
   margin-bottom: 2mm;
+}
+
+.otta-print-reference-band > span {
+  text-align: right;
 }
 
 .otta-print-reference-band strong {
@@ -43,9 +47,14 @@
   margin-bottom: 1mm;
 }
 
-.otta-print-header .otta-print-period {
+.otta-print-header .otta-print-period,
+.otta-print-header .otta-print-pf {
   font-size: 9pt;
   text-align: center;
+  font-weight: normal;
+}
+
+.otta-print-header .otta-print-period {
   margin-bottom: 1mm;
 }
 

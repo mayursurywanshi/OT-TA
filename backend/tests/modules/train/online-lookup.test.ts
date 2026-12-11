@@ -640,3 +640,16 @@ it("preserves explicit dates across three civil days in a composed lookup", asyn
     actualArrival: { at: "2026-12-08T06:16" },
   });
 });
+
+it("preserves RailCore's stale freshness indicator and the lookup receipt time", () => {
+  expect(
+    normalize({ ...payload, freshness: { state: "stale" } }),
+  ).toMatchObject({
+    kind: "found",
+    retrievedAt: timestamp,
+    sourceStale: true,
+  });
+  expect(
+    normalize({ ...payload, freshness: { state: "fresh" } }),
+  ).not.toHaveProperty("sourceStale");
+});

@@ -7,6 +7,7 @@ import { ConnectionFeedback } from "../../components/common/connection-feedback.
 describe("main dashboard", () => {
   it("opens with generic welcome, OT, reserved TA, and health diagnostics", () => {
     const markup = renderToStaticMarkup(createElement(App));
+    expect(markup).toContain('src="/assets/indian-railways-logo.png"');
     expect(markup).toMatch(/<h1[^>]*>Welcome<\/h1>/);
     expect(markup).toContain("Select a module to continue.");
     expect(markup).toContain("Overtime Allowance");
@@ -16,6 +17,9 @@ describe("main dashboard", () => {
     expect(markup).toContain(">Open OT</button>");
     expect(markup).toContain(">Health verification</button>");
     expect(markup).toContain("Checking backend connection");
+    expect(markup).toMatch(
+      /<header[^>]*>.*<\/header><main[^>]*>.*<\/main>.*<footer[^>]*>.*© Mayur R\. Suryawanshi 2026.*<\/footer>/,
+    );
   });
 
   it("shows connection success only after a successful result", () => {

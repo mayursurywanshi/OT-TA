@@ -1,5 +1,4 @@
 import type {
-  OnlineTrainLookupBridge,
   TrainLookupRequest,
   TrainLookupResult,
 } from "../../../../../shared/types/train/online-lookup.js";
@@ -9,13 +8,15 @@ import {
   trainLookupResult,
 } from "../../../../../shared/validations/train/online-lookup.js";
 
+import type { LookupTransport } from "./web-lookup-transport.js";
+
 type LookupError = Extract<TrainLookupResult, { kind: "error" }>;
 const cooldowns = new WeakMap<
-  OnlineTrainLookupBridge,
+  LookupTransport,
   { until: number; result: LookupError }
 >();
 
-export function createOnlineLookupApi(bridge?: OnlineTrainLookupBridge) {
+export function createOnlineLookupApi(bridge?: LookupTransport) {
   function rateLimit() {
     const cooldown = bridge && cooldowns.get(bridge);
     if (!cooldown || cooldown.until <= Date.now()) return;
@@ -38,7 +39,7 @@ export function createOnlineLookupApi(bridge?: OnlineTrainLookupBridge) {
       action: "credentialStatus" | "selectCredential" | "clearCredential",
     ) {
       try {
-        return lookupCredentialStatus.parse(await bridge?.[action]())
+        return lookupCredentialStatus.parse(await bridge?.[action]?.())
           .configured;
       } catch {
         return false;

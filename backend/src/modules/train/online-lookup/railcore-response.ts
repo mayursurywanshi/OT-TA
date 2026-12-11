@@ -30,6 +30,7 @@ const train = z.object({
   destination_station_code: z.string(),
   journey_date: z.unknown().optional(),
   status: z.unknown().optional(),
+  freshness: z.unknown().optional(),
   rescheduled_minutes: z.unknown().optional(),
   cancellation: z
     .object({
@@ -42,6 +43,9 @@ const train = z.object({
 });
 
 const providerTimestamp = z.iso.datetime({ offset: true });
+const providerFreshness = z.object({
+  state: z.string().optional(),
+});
 
 function timing(value: unknown) {
   const parsed = providerTimestamp.safeParse(value);
@@ -182,6 +186,11 @@ export function normalizeRailCore(
             : data.status === "RUNNING"
               ? "running"
               : "unknown";
+  const freshness = live
+    ? providerFreshness.safeParse(data.freshness)
+    : undefined;
+  const sourceStale =
+    freshness?.success && freshness.data.state?.toLowerCase() === "stale";
   const basis = live ? "dated-schedule" : "reference-timetable";
   const result = trainLookupResult.safeParse({
     kind: "found",
@@ -207,6 +216,7 @@ export function normalizeRailCore(
     status,
     provider: "railcore",
     retrievedAt,
+    ...(sourceStale && { sourceStale: true }),
     arrivalBoundaryReviewRequired: boundary,
     arrivalDateReviewRequired: midnight,
     arrivalAutoApplyAllowed:

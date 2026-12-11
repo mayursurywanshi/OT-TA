@@ -6,6 +6,8 @@ import type {
 import { trainLookupRequest } from "../../../../../shared/validations/train/online-lookup.js";
 import { createOnlineLookupApi } from "../../train/common/online-lookup-api.js";
 
+import { webLookupTransport } from "../../train/common/web-lookup-transport.js";
+
 type Api = ReturnType<typeof createOnlineLookupApi>;
 type LookupState = { kind: "loading" } | TrainLookupResult;
 let nextRequestId = 0;
@@ -14,35 +16,53 @@ export function scheduleTrainLookup(
   api: Api,
   identity: Omit<TrainLookupRequest, "requestId">,
   publish: (value: LookupState) => void,
-  delay = 500,
+  delay: number | null = 500,
 ) {
   const request = trainLookupRequest.safeParse({
     ...identity,
     requestId: "train-" + ++nextRequestId,
   });
-  if (!request.success) return () => {};
+  if (!request.success) return Object.assign(() => {}, { start: () => {} });
   let active = true;
   let inFlight = false;
-  const timer = setTimeout(() => {
+  let started = false;
+  const start = () => {
+    if (!active || started) return;
+    started = true;
+    clearTimeout(timer);
     inFlight = true;
     publish({ kind: "loading" });
     void api.lookup(request.data).then((result) => {
       inFlight = false;
       if (active) publish(result);
     });
-  }, delay);
-  return () => {
+  };
+  const timer = delay === null ? undefined : setTimeout(start, delay);
+  const cancel = () => {
     active = false;
     clearTimeout(timer);
     if (inFlight) void api.cancel(request.data.requestId);
   };
+  return Object.assign(cancel, { start });
 }
 
-export function useOnlineTrainLookup(trainNumber: string, date: string) {
+export function useOnlineTrainLookup(
+  trainNumber: string,
+  date: string,
+  enterOnly = false,
+) {
   const [bridge] = useState(() =>
     typeof window === "undefined" ? undefined : window.otTa?.onlineTrain,
   );
-  const [api] = useState(() => createOnlineLookupApi(bridge));
+  const [api] = useState(() =>
+    createOnlineLookupApi(
+      bridge ??
+        (enterOnly &&
+        ["http:", "https:"].includes(globalThis.location?.protocol)
+          ? webLookupTransport
+          : undefined),
+    ),
+  );
   const [checkingCapability, setCheckingCapability] = useState(true);
   const [capability, setCapability] = useState({
     available: false,
@@ -56,8 +76,12 @@ export function useOnlineTrainLookup(trainNumber: string, date: string) {
     value: LookupState;
   }>();
   const [dismissed, setDismissed] = useState("");
-  const running = useRef<(() => void) | null>(null);
+  const running = useRef<{
+    identity: string;
+    lookup: ReturnType<typeof scheduleTrainLookup>;
+  } | null>(null);
   const mounted = useRef(false);
+  const requested = useRef("");
   const valid = trainLookupRequest.safeParse({
     requestId: "validate",
     trainNumber,
@@ -75,11 +99,9 @@ export function useOnlineTrainLookup(trainNumber: string, date: string) {
   useEffect(() => {
     mounted.current = true;
     let active = true;
-    void api.capability().then(async (state) => {
-      const configured =
-        state.available && (await api.credential("credentialStatus"));
+    void api.capability().then((state) => {
       if (active) {
-        setCapability({ ...state, configured });
+        setCapability(state);
         setCheckingCapability(false);
       }
     });
@@ -103,8 +125,10 @@ export function useOnlineTrainLookup(trainNumber: string, date: string) {
       api,
       { trainNumber, originServiceDate: date },
       (value) => setReceived({ identity, value }),
+      enterOnly ? null : 500,
     );
-    running.current = cancel;
+    running.current = { identity, lookup: cancel };
+    if (requested.current === identity) cancel.start();
     return () => {
       cancel();
       running.current = null;
@@ -116,6 +140,7 @@ export function useOnlineTrainLookup(trainNumber: string, date: string) {
     credentialBusy,
     date,
     dismissed,
+    enterOnly,
     identity,
     manualRefreshRequired,
     trainNumber,
@@ -124,7 +149,7 @@ export function useOnlineTrainLookup(trainNumber: string, date: string) {
 
   async function credential(action: "selectCredential" | "clearCredential") {
     if (!capability.available || credentialBusy) return;
-    running.current?.();
+    running.current?.lookup();
     setCredentialBusy(true);
     setReceived(undefined);
     setManualRefreshRequired(
@@ -167,9 +192,32 @@ export function useOnlineTrainLookup(trainNumber: string, date: string) {
     identity,
     load: () => void credential("selectCredential"),
     clear: () => void credential("clearCredential"),
+    startLookup: () => {
+      if (!valid) return;
+      if (
+        enterOnly &&
+        result?.kind === "error" &&
+        [
+          "offline",
+          "timeout",
+          "provider-unavailable",
+          "busy",
+          "invalid-response",
+        ].includes(result.code) &&
+        !api.rateLimit()
+      ) {
+        running.current?.lookup();
+        requested.current = JSON.stringify([trainNumber, date, version + 1]);
+        setVersion(version + 1);
+        return;
+      }
+      requested.current = identity;
+      if (running.current?.identity === identity)
+        running.current.lookup.start();
+    },
     refresh: () => {
       if (refreshBlocked || api.rateLimit()) return;
-      running.current?.();
+      running.current?.lookup();
       setManualRefreshRequired(false);
       setVersion((value) => value + 1);
     },

@@ -213,7 +213,12 @@ export function exactApplicationAllowlist(config) {
   const patterns = [];
   for (const line of block[1].trimEnd().split(/\r?\n/)) {
     const path = /^ {2}- ([\w./-]+)$/.exec(line)?.[1];
-    if (path && (isDesktopModule(path) || path === "dist/frontend/index.html"))
+    if (
+      path &&
+      (isDesktopModule(path) ||
+        path === "dist/frontend/index.html" ||
+        path === "dist/frontend/assets/indian-railways-logo.png")
+    )
       exact.push(path);
     else patterns.push(line);
   }

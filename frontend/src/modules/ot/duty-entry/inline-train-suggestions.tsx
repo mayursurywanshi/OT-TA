@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { Box, Button, Typography } from "@mui/material";
 import { ConfirmationDialog } from "../../../components/common/confirmation-dialog.js";
 import { formatCivilDateTime } from "../../../utils/civil-format.js";
@@ -6,6 +12,7 @@ import {
   onlineTrainLabels,
   lookupDiagnosticText,
   trainSuggestions,
+  lookupDisrupted,
   type OnlineTrainField,
   type OnlineTrainProps,
   type OnlineTrainValues,
@@ -35,7 +42,7 @@ const failureMessages = {
   "invalid-response": "RailCore returned incomplete or invalid details.",
   cancelled: "Train lookup was cancelled.",
   busy: "Train lookup is busy. Try again shortly.",
-  "credential-unavailable": "Load a lookup access token for this session.",
+  "credential-unavailable": "Load a lookup access token.",
 };
 const unavailableMessages = {
   "train-not-found": "Train not found. Check its number.",
@@ -50,7 +57,11 @@ export function InlineTrainSuggestions({
   current,
   apply,
   autoFill,
-}: OnlineTrainProps & { autoFill: (patch: OnlineTrainValues) => void }) {
+  lookupTrigger: lookupTriggerRef,
+}: OnlineTrainProps & {
+  autoFill: (patch: OnlineTrainValues) => void;
+  lookupTrigger: RefObject<(() => void) | null>;
+}) {
   const {
     result,
     available,
@@ -59,10 +70,14 @@ export function InlineTrainSuggestions({
     checkingCapability,
     valid,
     configured,
-    credentialBusy,
-    load,
-    clear,
-  } = useOnlineTrainLookup(number, date);
+    startLookup,
+  } = useOnlineTrainLookup(number, date, true);
+  useLayoutEffect(() => {
+    lookupTriggerRef.current = startLookup;
+    return () => {
+      lookupTriggerRef.current = null;
+    };
+  }, [lookupTriggerRef, startLookup]);
   const found = result?.kind === "found" ? result : undefined;
   const [review, setReview] = useState("");
   const applied = useRef<typeof found>(undefined);
@@ -89,11 +104,6 @@ export function InlineTrainSuggestions({
   const changes = (
     Object.entries(choices) as [OnlineTrainField, string][]
   ).filter(([key, value]) => value && current[key] !== value);
-  const risk =
-    found &&
-    ["cancelled", "diverted", "rescheduled", "short-terminated"].includes(
-      found.status,
-    );
   const reference =
     found?.scheduledDeparture?.basis === "reference-timetable" ||
     found?.scheduledArrival?.basis === "reference-timetable";
@@ -102,12 +112,12 @@ export function InlineTrainSuggestions({
       <Typography variant="body2" role="status">
         {checkingCapability
           ? "Checking train lookup…"
-          : !hasDesktopBridge
-            ? "Live lookup requires the desktop app. Enter manually here."
+          : !hasDesktopBridge && !configured
+            ? "Web train lookup is unavailable. Enter timings manually."
             : !available
               ? failureMessages.disabled
               : !configured
-                ? "Load a lookup access token for this session."
+                ? "Lookup unavailable. Contact the owner."
                 : result?.kind === "loading"
                   ? "Fetching train details…"
                   : result?.kind === "error"
@@ -116,29 +126,19 @@ export function InlineTrainSuggestions({
                     : result?.kind === "unavailable"
                       ? unavailableMessages[result.reason]
                       : found
-                        ? reference
-                          ? "Reference timetable. Review before saving."
-                          : "Train details found. Review before saving."
+                        ? found.status === "cancelled"
+                          ? "Reported cancelled. Verify actuals."
+                          : lookupDisrupted(found)
+                            ? "Journey disrupted. Verify actuals."
+                            : found.sourceStale && found.status !== "completed"
+                              ? "Stale live report. Verify actuals."
+                              : reference
+                                ? "Reference timetable only."
+                                : "Train details found."
                         : valid
                           ? ""
                           : "Choose the service date and enter a valid train number."}
       </Typography>
-      {available && (
-        <Button
-          size="small"
-          disabled={credentialBusy}
-          onClick={configured ? clear : load}
-        >
-          {configured
-            ? "Clear session token"
-            : "Load lookup access token for this session"}
-        </Button>
-      )}
-      {risk && (
-        <Typography variant="body2">
-          Journey disrupted. Enter verified actual times.
-        </Typography>
-      )}
       {found?.arrivalBoundaryReviewRequired && (
         <Typography variant="body2">
           Check the exact arrival time before saving.

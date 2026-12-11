@@ -141,7 +141,7 @@ it("offers the credential picker only for an available capability", () => {
   mock.hook.mockReturnValue({ ...enabled, configured: false });
   const markup = renderToStaticMarkup(createElement(DailyDutyDialog, props));
   expect(markup).toContain("API credential not configured");
-  expect(markup).toContain("Load lookup access token for this session");
+  expect(markup).toContain("Load lookup access token");
   expect(markup).not.toContain("synthetic_lookup_key");
   mock.hook.mockReturnValue({
     ...enabled,
@@ -150,7 +150,7 @@ it("offers the credential picker only for an available capability", () => {
   });
   const disabled = renderToStaticMarkup(createElement(DutyEntryEditor, props));
   expect(disabled).toContain("Live lookup is disabled in this build.");
-  expect(disabled).not.toContain("Load lookup access token for this session");
+  expect(disabled).not.toContain("Load lookup access token");
 });
 
 it("keeps special duty outside online lookup", () => {
@@ -245,4 +245,91 @@ it("previews overnight allocation and an explicit zero checkpoint in row order",
     ["2026-12-07", 1440, 1440],
     ["2026-12-08", 420, 1860],
   ]);
+});
+
+it("shows scheduled times in the register without inventing cancelled journey duty", () => {
+  mock.hook.mockReturnValue({ ...enabled, result: undefined });
+  const markup = renderToStaticMarkup(
+    createElement(DutyEntryEditor, {
+      ...props,
+      dates: ["2026-12-01", "2026-12-02", "2026-12-03"],
+      entry: {
+        ...entry,
+        dutyDate: "2026-12-01",
+        timings: {
+          ...entry.timings,
+          actualArrivalAt: null,
+          scheduledDepartureAt: "2026-12-01T23:30",
+          scheduledArrivalAt: "2026-12-03T16:50",
+        },
+      },
+    }),
+  );
+  expect(markup).toContain("Scheduled: 23:30");
+  expect(markup).not.toContain("Scheduled: 16:50");
+  expect(markup).toContain('value="16:50"');
+  expect(markup).not.toContain("Calculated continuation");
+});
+
+it.each([
+  ["2026-12-07T13:41", 0],
+  ["2026-12-08T00:41", 1],
+  ["2026-12-09T00:41", 2],
+])(
+  "displays calculated continuation rows for an arrival of %s",
+  (arrival, count) => {
+    mock.hook.mockReturnValue({ ...enabled, result: undefined });
+    const markup = renderToStaticMarkup(
+      createElement(DutyEntryEditor, {
+        ...props,
+        dates: ["2026-12-07", "2026-12-08", "2026-12-09"],
+        entry: {
+          ...entry,
+          dutyDate: "2026-12-07",
+          journeyDate: "2026-12-07",
+          train: { ...entry.train, number: "12715" },
+          timings: {
+            ...entry.timings,
+            scheduledDepartureAt: "2026-12-07T09:30",
+            scheduledArrivalAt: count === 2 ? "2026-12-08T21:45" : arrival,
+            actualDepartureAt: "2026-12-07T09:37",
+            actualArrivalAt: arrival,
+          },
+        },
+      }),
+    );
+    expect(
+      markup.match(/aria-label="Calculated continuation/g)?.length ?? 0,
+    ).toBe(count);
+    if (count === 2) {
+      expect(markup).toContain("12715 · In Route");
+      expect(markup).toContain("41:04");
+      expect(markup.match(/Late Memo/g)).toHaveLength(1);
+      expect(markup).not.toContain("Scheduled: 21:45");
+      expect(markup.indexOf('value="21:45"')).toBeGreaterThan(
+        markup.indexOf('aria-label="Calculated continuation for 09/12/2026"'),
+      );
+    }
+  },
+);
+
+it("displays codes without saved station names in editable columns", () => {
+  mock.hook.mockReturnValue({ ...enabled, result: undefined });
+  const markup = renderToStaticMarkup(
+    createElement(DutyEntryEditor, {
+      ...props,
+      entry: {
+        ...entry,
+        train: {
+          ...entry.train,
+          from: { code: "NED", name: "Synthetic origin" },
+          to: { code: "ASR", name: "Synthetic destination" },
+        },
+      },
+    }),
+  );
+  expect(markup).toContain('value="NED"');
+  expect(markup).toContain('value="ASR"');
+  expect(markup).not.toContain("Synthetic origin");
+  expect(markup).not.toContain("Synthetic destination");
 });

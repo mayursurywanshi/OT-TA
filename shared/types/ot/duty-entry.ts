@@ -59,6 +59,8 @@ export interface CalculationIssue {
 }
 
 export interface DutyEntry extends AuditTimestamps {
+  continuousDutyId?: string | null;
+  continuousComplete?: boolean | null;
   id: number;
   registerId: number;
   order: number;

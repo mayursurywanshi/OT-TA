@@ -20,6 +20,7 @@ import {
   transaction,
 } from "../../src/database/migrations.js";
 import { dutyCalculationMigration } from "../../src/database/migrations/002-duty-calculation.js";
+import { continuousDutyMigration } from "../../src/database/migrations/004-continuous-duty.js";
 import { initialMigration } from "../../src/database/migrations/001-initial.js";
 import { printedDocumentsMigration } from "../../src/database/migrations/003-printed-documents.js";
 import { openDesktopDatabase } from "../../src/electron/database.js";
@@ -37,13 +38,13 @@ describe("SQLite database foundation", () => {
   });
 
   it("initializes and safely repeats migrations", () => {
-    expect(databaseHealth(database)).toEqual({ version: 3, latestVersion: 3 });
+    expect(databaseHealth(database)).toEqual({ version: 4, latestVersion: 4 });
     expect(database.prepare("PRAGMA foreign_keys").get()?.foreign_keys).toBe(1);
     expect(database.prepare("PRAGMA temp_store").get()?.temp_store).toBe(2);
-    expect(migrate(database)).toBe(3);
+    expect(migrate(database)).toBe(4);
     expect(
       database.prepare("SELECT count(*) AS n FROM schema_migrations").get()?.n,
-    ).toBe(3);
+    ).toBe(4);
   });
 
   it("rejects a known migration version with a mismatched checksum", () => {
@@ -79,7 +80,7 @@ describe("SQLite database foundation", () => {
           .prepare("SELECT name FROM sqlite_schema WHERE type = 'table'")
           .all(),
       ).toEqual([]);
-      expect(migrate(fresh)).toBe(3);
+      expect(migrate(fresh)).toBe(4);
     } finally {
       fresh.close();
     }
@@ -94,8 +95,9 @@ describe("SQLite database foundation", () => {
         initialMigration,
         dutyCalculationMigration,
         printedDocumentsMigration,
+        continuousDutyMigration,
         {
-          version: 4,
+          version: 5,
           name: "invalid-upgrade",
           sql: "DELETE FROM ot_registers; INVALID SQL;",
         },
@@ -105,12 +107,12 @@ describe("SQLite database foundation", () => {
       database.prepare("SELECT period_from FROM ot_registers").get()
         ?.period_from,
     ).toBe("2026-12-25");
-    expect(databaseHealth(database).version).toBe(3);
+    expect(databaseHealth(database).version).toBe(4);
   });
 
   it("does not migrate a newer or unrecognized database", () => {
     database.exec(
-      "INSERT INTO schema_migrations(version, name, checksum) VALUES (4, 'future', hex(zeroblob(32)))",
+      "INSERT INTO schema_migrations(version, name, checksum) VALUES (5, 'future', hex(zeroblob(32)))",
     );
     expect(() => migrate(database)).toThrow("newer or incompatible");
     const foreign = openDatabase(":memory:");
@@ -302,7 +304,7 @@ describe("isolated database files", () => {
         reopened.prepare("SELECT period_from FROM ot_registers").get()
           ?.period_from,
       ).toBe("2026-12-25");
-      expect(databaseHealth(reopened).version).toBe(3);
+      expect(databaseHealth(reopened).version).toBe(4);
       expect(existsSync(file + "-wal")).toBe(false);
     } finally {
       reopened.close();

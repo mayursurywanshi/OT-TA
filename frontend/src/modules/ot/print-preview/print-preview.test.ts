@@ -378,14 +378,19 @@ describe("read-only print preview", () => {
       "S. C. Rly.",
       "G.R. 9 / C and T. 432-B",
       "RUNNING STAFF HOURS OF DUTY REGISTER FOR THE MONTH OF December 2026",
-      "Duty Period: 01/12/2026 – 14/12/2026",
+      "Period 01/12/2026 To 14/12/2026",
       "67mm 54mm 56mm 48mm 52mm",
-      "<dt>PF/A/c or Ticket No.</dt><dd>000123 / 000456</dd>",
+      "P.F. No. 000123",
+      "<dt>A/c or Ticket No.</dt><dd>000456</dd>",
     ])
       expect(markup).toContain(text);
     expect(
       [...markup.matchAll(/min-height:(\d+)mm/g)].map((match) => match[1]),
-    ).toEqual(["210", "6", "6", "5", "8"]);
+    ).toEqual(["210", "5", "6", "6", "8"]);
+    expect(markup).toMatch(
+      /Period 01\/12\/2026 To 14\/12\/2026.*P\.F\. No\. 000123.*RUNNING STAFF.*<dt>A\/c or Ticket No\.<\/dt>/,
+    );
+    expect(markup).not.toContain("PF/A/c");
   });
 
   it("leaves optional fields blank and supports another render of the same page shell", () => {

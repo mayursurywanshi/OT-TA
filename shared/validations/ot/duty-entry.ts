@@ -42,6 +42,11 @@ export const dutyHeader = z.strictObject({
   dutyDate,
   description: text(240),
   journeyDate: dutyDate.nullable().optional(),
+  continuousDutyId: z
+    .union([z.uuid(), z.literal("previous")])
+    .nullable()
+    .optional(),
+  continuousComplete: z.boolean().nullable().optional(),
   trainNumber: text(64),
   trainName: text(120),
   fromStationCode: text(32),
@@ -72,11 +77,13 @@ const rowPatch = dutyRow
   .extend({ id, order: z.number().int().nonnegative().optional() })
   .refine((value) => Object.keys(value).length > 1);
 export const createDutyBody = dutyHeader.extend({
+  confirmContinuousEntryIds: z.array(id).min(1).optional(),
   rows: z.array(dutyRow).optional(),
 });
 export const updateDutyBody = dutyHeader
   .partial()
   .extend({
+    linkContinuousEntryIds: z.array(id).min(1).optional(),
     rows: z
       .strictObject({
         add: z.array(dutyRow).optional(),
@@ -171,6 +178,8 @@ export const dutyResponse = z.object({
     .optional(),
   dutyDate: z.string(),
   journeyDate: nullableText,
+  continuousDutyId: z.uuid().nullable().optional(),
+  continuousComplete: z.boolean().nullable().optional(),
   description: nullableText,
   train: z.object({
     number: nullableText,

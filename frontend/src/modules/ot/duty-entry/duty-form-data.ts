@@ -72,6 +72,8 @@ export type DutyDraft = {
   dutyDate: string;
   description: string;
   journeyDate: string;
+  continuousDutyId?: string;
+  continuousComplete?: boolean | null;
   rows: RowDraft[];
 } & Record<
   | keyof typeof trainFields
@@ -117,6 +119,10 @@ export function makeDraft(date: string, entry?: Entry): DutyDraft {
     inRouteClassification: entry?.inRouteClassification ?? "unknown",
     dutyDate: entry?.dutyDate ?? date,
     journeyDate: entry?.journeyDate ?? "",
+    continuousDutyId: entry?.continuousDutyId ?? "",
+    continuousComplete: entry?.continuousDutyId
+      ? (entry.continuousComplete ?? null)
+      : false,
     description: entry?.description ?? "",
     trainNumber: entry?.train.number ?? "",
     trainName: entry?.train.name ?? "",
@@ -169,6 +175,7 @@ function headerInput(draft: DutyDraft): DutyHeader {
         key === "dutyType" ||
         key === "dutyDate" ||
         key === "inRouteClassification" ||
+        key === "continuousDutyId" ||
         typeof value !== "string"
       )
         return [];
@@ -188,6 +195,12 @@ function headerInput(draft: DutyDraft): DutyHeader {
     ...normalized,
     dutyType,
     dutyDate,
+    continuousDutyId:
+      dutyType === "TRAIN_DUTY" ? draft.continuousDutyId || null : null,
+    continuousComplete:
+      dutyType === "TRAIN_DUTY" && draft.continuousDutyId
+        ? (draft.continuousComplete ?? null)
+        : null,
     ...(dutyType === "IN_ROUTE" && {
       inRouteClassification: draft.inRouteClassification,
     }),

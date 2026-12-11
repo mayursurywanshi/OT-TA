@@ -95,10 +95,8 @@ export function RegisterPaperPreview({
                     entry.description,
                     train.number,
                     train.name,
-                    [train.from.code, train.from.name]
-                      .filter(Boolean)
-                      .join(" "),
-                    [train.to.code, train.to.name].filter(Boolean).join(" "),
+                    train.from.code,
+                    train.to.code,
                     ...(
                       [
                         [

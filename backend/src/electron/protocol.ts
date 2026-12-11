@@ -7,11 +7,14 @@ const mimeTypes = new Map([
   [".html", "text/html; charset=utf-8"],
   [".js", "application/javascript; charset=utf-8"],
   [".css", "text/css; charset=utf-8"],
+  [".png", "image/png"],
 ]);
 const csp =
   "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
 
 export function assetPath(url: string) {
+  if (url === "otta://app/assets/indian-railways-logo.png")
+    return "assets/indian-railways-logo.png";
   const match =
     /^otta:\/\/app\/(index\.html|assets\/[A-Za-z0-9_-]+\.(?:js|css))$/.exec(
       url,

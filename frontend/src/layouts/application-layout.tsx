@@ -6,19 +6,13 @@ export function ApplicationBrand() {
   return (
     <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
       <Box
-        aria-hidden="true"
-        sx={{
-          bgcolor: "primary.light",
-          color: "primary.dark",
-          borderRadius: 1,
-          px: 1,
-          py: 0.5,
-          fontSize: "0.875rem",
-          fontWeight: 700,
-        }}
-      >
-        OT
-      </Box>
+        component="img"
+        src="/assets/indian-railways-logo.png"
+        alt="Indian Railways logo"
+        width={1280}
+        height={1270}
+        sx={{ width: 56, height: "auto", flexShrink: 0, display: "block" }}
+      />
       <Box>
         <Typography variant="h1" component="div">
           {application.name}
@@ -35,6 +29,7 @@ export function ApplicationHeader({ actions }: { actions?: ReactNode }) {
   return (
     <Box
       component="header"
+      className="application-header"
       sx={{ bgcolor: "primary.main", color: "primary.contrastText" }}
     >
       <Container maxWidth="lg">
@@ -69,32 +64,59 @@ export function ApplicationHeader({ actions }: { actions?: ReactNode }) {
   );
 }
 
-export function ApplicationLayout({
+export function ApplicationMain({
   children,
-  actions,
-  footer,
   wide = false,
 }: {
   children: ReactNode;
-  actions?: ReactNode;
-  footer?: ReactNode;
   wide?: boolean;
 }) {
   return (
-    <>
-      <ApplicationHeader actions={actions} />
+    <main className="application-main">
       <Container
-        component="main"
         maxWidth={wide ? false : "lg"}
         sx={{ py: { xs: 3, sm: 5 }, ...(wide && { px: { xs: 1, sm: 2 } }) }}
       >
         {children}
       </Container>
-      {footer && (
-        <Container component="footer" maxWidth="lg" sx={{ pb: 3 }}>
-          {footer}
-        </Container>
-      )}
-    </>
+    </main>
+  );
+}
+
+export function ApplicationFooter() {
+  return (
+    <Box
+      component="footer"
+      className="application-footer"
+      sx={{
+        bgcolor: "background.paper",
+        color: "text.secondary",
+        borderTop: 1,
+        borderColor: "divider",
+        textAlign: "center",
+        py: 1.5,
+        px: 2,
+      }}
+    >
+      <Typography variant="body2">© Mayur R. Suryawanshi 2026</Typography>
+    </Box>
+  );
+}
+
+export function ApplicationLayout({
+  children,
+  actions,
+  wide,
+}: {
+  children: ReactNode;
+  actions?: ReactNode;
+  wide?: boolean;
+}) {
+  return (
+    <div className="application-layout">
+      <ApplicationHeader actions={actions} />
+      <ApplicationMain wide={wide}>{children}</ApplicationMain>
+      <ApplicationFooter />
+    </div>
   );
 }

@@ -1,5 +1,5 @@
 import { Typography } from "@mui/material";
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { ApplicationLayout } from "./layouts/application-layout.js";
 import { HomePage } from "./modules/home/home-page.js";
 import {
@@ -7,17 +7,27 @@ import {
   OtDestinationPage,
 } from "./modules/ot/dashboard/ot-dashboard-page.js";
 import { NewRegisterPage } from "./modules/ot/register/new-register-page.js";
-import { DutyRegisterPage } from "./modules/ot/register/duty-register-page.js";
 import { SavedRegistersPage } from "./modules/ot/saved-registers/saved-registers-page.js";
 import { initialSavedRegisterQuery } from "./modules/ot/saved-registers/saved-register-query.js";
-import { PrintedDocumentsPage } from "./modules/ot/printed-documents/printed-documents-page.js";
-import { PrintPreviewPage } from "./modules/ot/print-preview/print-preview-page.js";
 import { NavigationActions } from "./navigation/navigation-actions.js";
 import { backScreen, initialScreen } from "./navigation/screens.js";
 import type { Screen } from "./navigation/screens.js";
 import VerificationPage from "./pages/verification/verification-page.js";
 import { useBackendConnection } from "./services/use-backend-connection.js";
 
+const DutyRegisterPage = lazy(async () => ({
+  default: (await import("./modules/ot/register/duty-register-page.js"))
+    .DutyRegisterPage,
+}));
+const PrintPreviewPage = lazy(async () => ({
+  default: (await import("./modules/ot/print-preview/print-preview-page.js"))
+    .PrintPreviewPage,
+}));
+const PrintedDocumentsPage = lazy(async () => ({
+  default: (
+    await import("./modules/ot/printed-documents/printed-documents-page.js")
+  ).PrintedDocumentsPage,
+}));
 type Route = { screen: Screen; registerId?: number; justCreated?: boolean };
 
 export default function App() {
@@ -63,7 +73,8 @@ export default function App() {
   function focusScreen(node: HTMLDivElement | null) {
     if (node && shouldFocus.current) {
       shouldFocus.current = false;
-      node.focus();
+      node.closest("main")?.scrollTo(0, 0);
+      node.focus({ preventScroll: true });
     }
   }
 
@@ -147,16 +158,11 @@ export default function App() {
           <NavigationActions back={back} home={() => navigate(initialScreen)} />
         )
       }
-      footer={
-        (screen === initialScreen || screen === "ot.dashboard") && (
-          <Typography variant="body2" color="text.secondary">
-            OT-TA · Offline desktop application
-          </Typography>
-        )
-      }
     >
       <div key={screen} tabIndex={-1} ref={focusScreen}>
-        {renderScreen()}
+        <Suspense fallback={<Typography role="status">Loading…</Typography>}>
+          {renderScreen()}
+        </Suspense>
       </div>
     </ApplicationLayout>
   );

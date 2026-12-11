@@ -21,6 +21,8 @@ const headerColumns = {
   inRouteClassification: "in_route_classification",
   dutyDate: "duty_date",
   journeyDate: "journey_date",
+  continuousDutyId: "continuous_duty_id",
+  continuousComplete: "continuous_complete",
   description: "description",
   trainNumber: "train_number",
   trainName: "train_name",
@@ -73,6 +75,11 @@ export function mapDuty(row: Row): DutyEntry {
       row.in_route_classification as DutyEntry["inRouteClassification"],
     description: str("description"),
     journeyDate: str("journey_date"),
+    ...(row.continuous_duty_id && {
+      continuousDutyId: str("continuous_duty_id"),
+      continuousComplete:
+        row.continuous_complete === null ? null : row.continuous_complete === 1,
+    }),
     train: {
       number: str("train_number"),
       name: str("train_name"),
@@ -203,6 +210,22 @@ export function createDutyRepository(database: DatabaseSync) {
         )
         .all(id)
         .map(mapRow);
+    },
+    registersForJourney(train: string, date: string) {
+      return database
+        .prepare(
+          "SELECT DISTINCT register_id FROM ot_duty_entries WHERE train_number = ? AND duty_date = ? AND duty_type = 'TRAIN_DUTY'",
+        )
+        .all(train, date)
+        .map(({ register_id }) => register_id as number);
+    },
+    continuousEntries() {
+      return database
+        .prepare(
+          "SELECT * FROM ot_duty_entries WHERE continuous_duty_id IS NOT NULL ORDER BY duty_date, entry_order, id",
+        )
+        .all()
+        .map(mapDuty);
     },
     list(id: number) {
       const entries = database

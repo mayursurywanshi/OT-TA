@@ -69,15 +69,19 @@ Use Node.js 24.22.0 from `.nvmrc` and npm 11.19.1 or a compatible npm 11 release
 | `npm run lint`                            | Lint the application, tests, and TypeScript tool configuration.                                |
 | `npm run format` / `npm run format:check` | Format or check application code, root tool configuration, and this README.                    |
 
-Before starting native Fastify with `npm run dev`, `npm run dev:backend` or `npm run start:backend`, select a disposable synthetic storage directory in the launch environment. From the project directory:
+### Local Web Edition
 
-```sh
-OTTA_NATIVE_WORKSPACE="$(mktemp -d)" npm run dev
-```
+Run `npm run dev` and open [http://127.0.0.1:5173](http://127.0.0.1:5173). It starts Vite and Fastify and creates a Git-ignored `.otta-dev/` workspace on first use. The native development database is stored at `.otta-dev/.runtime/native-db/ot-ta.db` and reused across launches. `npm run dev:backend` uses the same workspace.
 
-Reuse the same explicit directory to verify persistence across development launches. The native server rejects the launch directory as a storage workspace. The explicit database CLI commands retain their existing behavior.
+To use a separate disposable workspace, launch with `OTTA_NATIVE_WORKSPACE` set to an existing absolute directory. The direct compiled command `npm run start:backend` still requires this explicit setting. The native server rejects the project root as a storage workspace.
 
 The root `.env` holds application identity and development defaults. During native development, Fastify and Vite both bind to `127.0.0.1`. Ports can be overridden in the common environment and must be distinct. Vite reads the validated ports in its server configuration and proxies relative `/api` requests during development. The renderer receives public application name and version from shared constants, and Vite's environment-file loading and prefix-based client exposure are disabled. Fastify uses no CORS plugin and omits request details from logs and unexpected error responses.
+
+The browser uses the existing same-origin `/api` routes for register and duty entry operations, local station and train suggestions, and Print Preview. Use synthetic records in the Web Edition workspace. The development server serves renderer source and shared calculations from scoped directories. SQLite files, portable packages and private configuration are outside the browser's file access. There is no USB database sync.
+
+To enable Web Edition train lookup, place the gateway client access token in `.otta-dev/web-lookup.key` as a single line of text. Use your private file editor and set mode `600` on macOS or Linux. Restart `npm run dev` after provisioning the file. This is the Cloudflare gateway access token. The RailCore API key belongs exclusively on the gateway. Leave the file absent to use manual entry only.
+
+Open the localhost URL printed by Vite, select a duty date, type the train number, and press Enter. Fastify uses the configured token server-side to call the existing private gateway. Use only within the approved personal-use entitlement. The browser also supports manual entry and on-screen Print Preview. Native printing, PDF export and USB document history require Desktop Edition.
 
 ### API reference and manual Postman acceptance
 

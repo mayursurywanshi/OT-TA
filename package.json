@@ -13,7 +13,7 @@
     "security:setup": "sh scripts/security/setup.sh",
     "dev": "concurrently --kill-others --names backend,frontend \"npm:dev:backend\" \"npm:dev:frontend\"",
     "dev:frontend": "vite",
-    "dev:backend": "tsx watch backend/src/server.ts",
+    "dev:backend": "tsx watch scripts/dev-backend.mjs",
     "build": "npm run build:frontend && npm run build:backend",
     "build:frontend": "vite build",
     "build:backend": "tsc -p tsconfig.backend.json",

@@ -24,14 +24,30 @@ export type OnlineTrainProps = {
   apply: (patch: OnlineTrainValues) => void;
 };
 
+export function trainLookupReceipt(result: Found) {
+  const indiaTime = new Date(Date.parse(result.retrievedAt) + 19_800_000)
+    .toISOString()
+    .slice(0, 16);
+  return `Retrieved ${formatCivilDateTime(indiaTime)} IST. ${
+    result.status === "completed"
+      ? "Completed journey. These are historical timings."
+      : result.sourceStale
+        ? "Live report is stale. Verify actual times."
+        : "Timings are for the selected service date."
+  }`;
+}
+
+export function lookupDisrupted(result: Found) {
+  return ["cancelled", "diverted", "rescheduled", "short-terminated"].includes(
+    result.status,
+  );
+}
+
 export function trainSuggestions(result: Found): OnlineTrainValues {
   const arrivalAllowed = !result.arrivalBoundaryReviewRequired;
-  const disrupted = [
-    "cancelled",
-    "diverted",
-    "rescheduled",
-    "short-terminated",
-  ].includes(result.status);
+  const actualsAllowed =
+    !lookupDisrupted(result) &&
+    (!result.sourceStale || result.status === "completed");
   return {
     trainName: result.trainName,
     fromStationCode: result.origin.code,
@@ -42,13 +58,13 @@ export function trainSuggestions(result: Found): OnlineTrainValues {
       scheduledDepartureAt: result.scheduledDeparture.at,
     }),
     ...(result.actualDeparture &&
-      !disrupted && { actualDepartureAt: result.actualDeparture.at }),
+      actualsAllowed && { actualDepartureAt: result.actualDeparture.at }),
     ...(arrivalAllowed &&
       result.scheduledArrival && {
         scheduledArrivalAt: result.scheduledArrival.at,
       }),
     ...(arrivalAllowed &&
-      !disrupted &&
+      actualsAllowed &&
       result.actualArrival &&
       result.arrivalAutoApplyAllowed && {
         actualArrivalAt: result.actualArrival.at,
@@ -98,7 +114,9 @@ export function lookupDiagnosticText(
         ? "The session token was rejected."
         : "The provider credential was rejected.",
     permission: "This account does not have permission for the lookup.",
-    http: "The service returned an HTTP error.",
+    http: detail.httpStatus
+      ? `HTTP ${detail.httpStatus}.`
+      : "Service unavailable.",
     response: "The service returned an invalid or incomplete response.",
   };
   return `${system}: ${descriptions[detail.reason]} Enter timings manually if needed.`;
@@ -183,6 +201,9 @@ function OnlineTrainLookupPanel({
         <Typography ref={statusText} tabIndex={-1} variant="body2">
           {message}
         </Typography>
+        {found && (
+          <Typography variant="body2">{trainLookupReceipt(found)}</Typography>
+        )}
         {lookup.available &&
           !lookup.credentialBusy &&
           lookup.configured &&
@@ -272,9 +293,7 @@ function OnlineTrainLookupPanel({
             disabled={lookup.credentialBusy}
             onClick={lookup.load}
           >
-            {lookup.configured
-              ? "Replace API Key"
-              : "Load lookup access token for this session"}
+            {lookup.configured ? "Replace API Key" : "Load lookup access token"}
           </Button>
           {lookup.configured && (
             <>

@@ -69,8 +69,8 @@ it("adds migration 3 to an existing database, preserves records, and is repeatab
     periodFrom: "2026-12-01",
     employeeName: "Synthetic",
   });
-  expect(migrate(database)).toBe(3);
-  expect(migrate(database)).toBe(3);
+  expect(migrate(database)).toBe(4);
+  expect(migrate(database)).toBe(4);
   expect(registers.get(record.id)).toEqual(record);
   expect(
     database.prepare("SELECT count(*) AS count FROM printed_documents").get()
@@ -101,7 +101,7 @@ it("rolls back an additive migration failure without altering existing registers
       .get(),
   ).toBeUndefined();
   expect(registers.get(record.id)).toEqual(record);
-  expect(migrate(database)).toBe(3);
+  expect(migrate(database)).toBe(4);
 });
 
 it("preserves and lists metadata after register edit and deletion, with uniqueness and filters", async () => {

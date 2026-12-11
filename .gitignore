@@ -138,6 +138,7 @@ local-config/
 *.[pP][dD][fF]
 
 .runtime/
+/.otta-dev/
 
 # Windows packaging output
 packaging-output/

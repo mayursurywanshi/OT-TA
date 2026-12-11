@@ -1,3 +1,5 @@
+import { createDutyRepository } from "../../../../../backend/src/modules/ot/duty-entry/duty.repository.js";
+import { RegisterPaperPreview } from "../print-preview/register-paper-preview.js";
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
@@ -21,7 +23,7 @@ import {
 } from "./daily-duty-data.js";
 import { dutyPayload, makeDraft, type Entry } from "./duty-form-data.js";
 import { trainSuggestions } from "./online-train-lookup.js";
-import { rowValues } from "./duty-table.js";
+import { DutyTable, rowValues } from "./duty-table.js";
 import { PrintDutyTable } from "../print-preview/print-duty-table.js";
 import { paginateDuties } from "../print-preview/print-pagination.js";
 
@@ -198,6 +200,17 @@ it.each([
         from: { code: "NED" },
         to: { code: "ASR" },
       });
+      for (const paper of [false, true]) {
+        const stationCells = saved.rows.map((row, index) =>
+          rowValues(saved, row, index, paper).slice(1, 3),
+        );
+        expect(stationCells.flat()).toContain("NED");
+        expect(stationCells.flat()).toContain("ASR");
+        expect(stationCells.flat()).not.toContain("NED · Synthetic origin");
+        expect(stationCells.flat()).not.toContain(
+          "ASR · Synthetic destination",
+        );
+      }
       if (previous)
         expect(saved.rows.map((r) => r.id)).toEqual(
           previous.rows.map((r) => r.id),
@@ -415,4 +428,315 @@ it("uses reference timetable fallback for display and calculates only after manu
     );
     expected(completed);
   });
+});
+
+it("uses the same continuous-duty totals in the register and the printable table", () => {
+  isolated((db, id) => {
+    const service = createDutyService(db);
+    const group = "a9e1cf94-aaae-4dad-b188-2cf002fb47c1";
+    const first = service.create(id, {
+      dutyType: "TRAIN_DUTY",
+      dutyDate: date,
+      trainNumber: "11430",
+      continuousDutyId: group,
+      actualDepartureAt: date + "T15:07",
+      actualArrivalAt: date + "T18:00",
+    });
+    const final = service.create(id, {
+      dutyType: "TRAIN_DUTY",
+      dutyDate: next,
+      trainNumber: "17629",
+      continuousDutyId: group,
+      continuousComplete: true,
+      actualDepartureAt: next + "T06:00",
+      actualArrivalAt: next + "T10:20",
+    });
+    const entries = [service.get(first.id), final].map((entry) =>
+      dutyResponse.parse(entry),
+    );
+    expect(entries.map((entry) => entry.rows.length)).toEqual([1, 1]);
+    for (const paper of [false, true]) {
+      const clocks = entries.map((entry) =>
+        renderToStaticMarkup(
+          createElement(
+            Fragment,
+            null,
+            ...rowValues(entry, entry.rows[0]!, 0, paper),
+          ),
+        ),
+      );
+      expect(clocks[0]).toContain("09:53");
+      expect(clocks[0]).toContain("14:07");
+      expect(clocks[0]).not.toContain("19:00");
+      expect(clocks[1]).toContain("11:20");
+      expect(clocks[1]).toContain("21:13");
+      expect(clocks[1]).not.toContain("05:00");
+    }
+    const print = renderToStaticMarkup(
+      createElement(PrintDutyTable, {
+        rows: paginateDuties(entries)[0]!,
+        onValidation: () => {},
+      }),
+    );
+    expect(print).toContain("09:53");
+    expect(print).toContain("11:20");
+    expect(print).toContain("21:13");
+  });
+});
+
+it("repairs the confirmed saved duty and renders the same totals and arrival row in the register and preview", () => {
+  const db = initializeDatabase(":memory:");
+  try {
+    const register = createRegisterService(db).create({
+      periodFrom: "2026-12-01",
+    });
+    const repo = createDutyRepository(db);
+    const service = createDutyService(db);
+    const journeys = [
+      {
+        trainNumber: "17630",
+        dutyDate: "2026-12-01",
+        actualDepartureAt: "2026-12-01T15:50",
+        actualArrivalAt: "2026-12-02T04:35",
+      },
+      {
+        trainNumber: "11429",
+        dutyDate: "2026-12-02",
+        actualDepartureAt: "2026-12-02T06:46",
+        fromStationCode: "HDP",
+      },
+      {
+        trainNumber: "11430",
+        dutyDate: "2026-12-02",
+        actualDepartureAt: "2026-12-02T15:07",
+        actualArrivalAt: "2026-12-02T18:25",
+      },
+      {
+        trainNumber: "17629",
+        dutyDate: "2026-12-02",
+        actualDepartureAt: "2026-12-02T22:19",
+      },
+    ];
+    const ids = journeys.map((header) => {
+      const id = repo.insert(register.id, {
+        ...header,
+        dutyType: "TRAIN_DUTY",
+      });
+      repo.insertRow(register.id, id, { dutyDate: header.dutyDate }, false);
+      return id;
+    });
+    const original = ids.map((id) => repo.rows(id)[0]!.id);
+    const correction = {
+      signOnAt: "2026-12-01T14:50",
+      signOffAt: "2026-12-03T11:20",
+      journeys: journeys.map(({ trainNumber, dutyDate }, index) => ({
+        trainNumber,
+        date: dutyDate,
+        ...(index === 1 && {
+          fill: {
+            toStationCode: "HGL",
+            scheduledArrivalAt: "2026-12-02T13:00",
+          },
+        }),
+        ...(index === 3 && {
+          fill: {
+            actualDepartureAt: "2026-12-02T22:19",
+            actualArrivalAt: "2026-12-03T09:53",
+            scheduledArrivalAt: "2026-12-03T10:20",
+          },
+        }),
+      })),
+    };
+    const conflict = {
+      ...correction,
+      journeys: correction.journeys.map((item, index) =>
+        index === 3
+          ? {
+              ...item,
+              fill: { ...item.fill, actualDepartureAt: "2026-12-02T22:20" },
+            }
+          : item,
+      ),
+    };
+    expect(() => service.applyConfirmedCorrection(conflict)).toThrow();
+    expect(service.get(ids[1]!).train.to.code).toBeNull();
+    service.applyConfirmedCorrection(correction);
+    const entries = service
+      .list(register.id, {})
+      .items.map((entry) => dutyResponse.parse(entry));
+    expect(ids.map((id) => repo.rows(id)[0]!.id)).toEqual(original);
+    expect(entries[1]!.timings.actualArrivalAt).toBeNull();
+    expect(entries[3]!.timings.recordedArrivalAt).toBe("2026-12-03T10:20");
+    expect(entries[3]!.rows.map((row) => row.dutyDate)).toEqual([
+      "2026-12-02",
+      "2026-12-03",
+    ]);
+    const daily = entries
+      .flatMap((entry) => entry.rows)
+      .filter((row) => row.calculation?.effectiveDutyMinutes != null);
+    expect(
+      daily.map((row) => [
+        row.dutyDate,
+        row.calculation?.effectiveDutyMinutes,
+        row.calculation?.effectiveProgressiveMinutes,
+      ]),
+    ).toEqual([
+      ["2026-12-01", 550, 550],
+      ["2026-12-02", 1440, 1990],
+      ["2026-12-03", 680, 2670],
+    ]);
+    for (const html of [
+      renderToStaticMarkup(
+        createElement(DutyTable, { entries, select: () => {} }),
+      ),
+      renderToStaticMarkup(
+        createElement(RegisterPaperPreview, {
+          record: register,
+          entries,
+          zoom: 100,
+        }),
+      ),
+    ]) {
+      for (const value of [
+        "HGL",
+        "10:20",
+        "09:10",
+        "24:00",
+        "11:20",
+        "33:10",
+        "44:30",
+      ])
+        expect(html).toContain(value);
+      for (const value of ["05:35", "05:46", "14:07", "13:00"])
+        expect(html).not.toContain(value);
+    }
+  } finally {
+    db.close();
+  }
+});
+
+it("saves an unsaved fourth journey and recalculates the three preceding independent entries", () => {
+  const db = initializeDatabase(":memory:");
+  try {
+    const register = createRegisterService(db).create({
+      periodFrom: "2026-12-01",
+    });
+    const service = createDutyService(db);
+    const firstDay = "2026-12-01";
+    const secondDay = "2026-12-02";
+    const thirdDay = "2026-12-03";
+    const first = service.create(register.id, {
+      dutyType: "TRAIN_DUTY",
+      dutyDate: firstDay,
+      trainNumber: "17630",
+      actualDepartureAt: firstDay + "T15:50",
+      actualArrivalAt: secondDay + "T04:35",
+    });
+    const second = service.create(register.id, {
+      dutyType: "TRAIN_DUTY",
+      dutyDate: secondDay,
+      trainNumber: "11429",
+      actualDepartureAt: secondDay + "T06:46",
+      scheduledArrivalAt: secondDay + "T13:00",
+      fromStationCode: "HDP",
+      toStationCode: "HGL",
+    });
+    const third = service.create(register.id, {
+      dutyType: "TRAIN_DUTY",
+      dutyDate: secondDay,
+      trainNumber: "11430",
+      actualDepartureAt: secondDay + "T15:07",
+      actualArrivalAt: secondDay + "T21:10",
+    });
+    const unsaved = {
+      dutyType: "TRAIN_DUTY" as const,
+      dutyDate: secondDay,
+      trainNumber: "17629",
+      actualDepartureAt: secondDay + "T22:19",
+      scheduledArrivalAt: thirdDay + "T10:20",
+      actualArrivalAt: thirdDay + "T09:53",
+    };
+    expect(() => service.create(register.id, unsaved)).toThrow();
+    expect(service.list(register.id, {}).items).toHaveLength(3);
+    expect(() =>
+      service.create(register.id, {
+        ...unsaved,
+        continuousDutyId: "previous",
+        continuousComplete: null,
+        confirmContinuousEntryIds: [third.id],
+      }),
+    ).toThrow();
+    expect(
+      service
+        .list(register.id, {})
+        .items.map((entry) => entry.continuousDutyId),
+    ).toEqual([undefined, undefined, undefined]);
+    const last = service.create(register.id, {
+      ...unsaved,
+      continuousDutyId: "previous",
+      continuousComplete: null,
+      confirmContinuousEntryIds: [first.id, second.id, third.id],
+    });
+    const entries = createDutyService(db)
+      .list(register.id, {})
+      .items.map((entry) => dutyResponse.parse(entry));
+    expect(entries.map((entry) => entry.id)).toEqual([
+      first.id,
+      second.id,
+      third.id,
+      last.id,
+    ]);
+    expect(new Set(entries.map((entry) => entry.continuousDutyId)).size).toBe(
+      1,
+    );
+    expect(
+      entries.map((entry) => [
+        entry.calculation?.effectiveSignOnAt,
+        entry.calculation?.effectiveSignOffAt,
+      ]),
+    ).toEqual([
+      [firstDay + "T14:50", null],
+      [null, null],
+      [null, null],
+      [null, thirdDay + "T11:20"],
+    ]);
+    expect(entries[1]?.timings.actualArrivalAt).toBeNull();
+    expect(entries[3]?.rows.map((row) => row.dutyDate)).toEqual([
+      secondDay,
+      thirdDay,
+    ]);
+    expect(
+      entries
+        .flatMap((entry) => entry.rows)
+        .filter((row) => row.calculation?.effectiveDutyMinutes != null)
+        .map((row) => [
+          row.dutyDate,
+          row.calculation?.effectiveDutyMinutes,
+          row.calculation?.effectiveProgressiveMinutes,
+        ]),
+    ).toEqual([
+      [firstDay, 550, 550],
+      [secondDay, 1440, 1990],
+      [thirdDay, 680, 2670],
+    ]);
+    for (const html of [
+      renderToStaticMarkup(
+        createElement(DutyTable, { entries, select: () => {} }),
+      ),
+      renderToStaticMarkup(
+        createElement(RegisterPaperPreview, {
+          record: register,
+          entries,
+          zoom: 100,
+        }),
+      ),
+    ]) {
+      for (const value of ["09:10", "24:00", "33:10", "11:20", "44:30"])
+        expect(html).toContain(value);
+      for (const value of ["05:35", "05:46", "14:07", "22:10"])
+        expect(html).not.toContain(value);
+    }
+  } finally {
+    db.close();
+  }
 });

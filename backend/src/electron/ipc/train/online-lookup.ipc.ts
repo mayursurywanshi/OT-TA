@@ -54,7 +54,7 @@ export function createOnlineLookupIpc(session: Session, run?: RunLookup) {
           ? { configured: false }
           : action === "select-credential"
             ? await session.select()
-            : session.clear(),
+            : session.forget(),
       );
     if (action === "cancel") {
       const id = lookupRequestId.safeParse(args[0]);

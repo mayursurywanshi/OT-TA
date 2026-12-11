@@ -14,6 +14,7 @@ import {
 } from "../../../components/common/civil-fields.js";
 
 import { inRouteClassification } from "../../../../../shared/validations/ot/duty-entry.js";
+import { lookupTrainNumber } from "../../../../../shared/validations/train/online-lookup.js";
 import { inRouteLabels, type InRouteClassification } from "./duty-form-data.js";
 
 export function InRouteClassificationField({
@@ -158,6 +159,8 @@ export function LookupField({
   compact = false,
   placeholder,
   disabled = false,
+  submitLookup,
+  showOptionTitle = true,
 }: {
   label: string;
   value: string;
@@ -169,6 +172,8 @@ export function LookupField({
   compact?: boolean;
   placeholder?: string;
   disabled?: boolean;
+  submitLookup?: () => void;
+  showOptionTitle?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<{
@@ -198,6 +203,19 @@ export function LookupField({
         forcePopupIcon
         openOnFocus
         options={[...fixed, ...(options ?? [])]}
+        onKeyDown={(event) => {
+          if (
+            !submitLookup ||
+            event.key !== "Enter" ||
+            event.nativeEvent.isComposing
+          )
+            return;
+          event.preventDefault();
+          if (lookupTrainNumber.safeParse(value).success) {
+            event.defaultMuiPrevented = true;
+            submitLookup();
+          }
+        }}
         getOptionLabel={(option) =>
           typeof option === "string" ? option : option.key
         }
@@ -224,7 +242,7 @@ export function LookupField({
           return (
             <li key={key} {...attributes}>
               {option.key}
-              {option.title ? ` · ${option.title}` : ""}
+              {showOptionTitle && option.title ? ` · ${option.title}` : ""}
             </li>
           );
         }}

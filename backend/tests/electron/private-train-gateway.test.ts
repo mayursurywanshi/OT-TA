@@ -156,7 +156,11 @@ it.each([
     ).toEqual({
       kind: "error",
       code,
-      diagnostic: { hop: "gateway", reason },
+      diagnostic: {
+        hop: "gateway",
+        reason,
+        ...(reason === "http" && { httpStatus: statusCode }),
+      },
     });
   },
 );

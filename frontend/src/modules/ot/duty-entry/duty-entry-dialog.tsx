@@ -1,6 +1,7 @@
 import {
   Box,
   Button,
+  MenuItem,
   TableCell,
   TableRow,
   Stack,
@@ -23,6 +24,11 @@ import {
   formatDuration,
 } from "../../../utils/civil-format.js";
 import type { ProjectedCell } from "../../../../../backend/src/modules/ot/calculation/daily-allocation.js";
+import {
+  continuousDutyCandidate,
+  savedContinuousDutyCandidate,
+} from "../../../../../backend/src/modules/ot/calculation/calculate-register.js";
+import type { CreateDuty } from "../../../../../shared/validations/ot/duty-entry.js";
 import { previewDutyDraft } from "./duty-draft-preview.js";
 import { useRegisterMutation } from "../register/register-mutation.js";
 import type {
@@ -187,6 +193,11 @@ export function DutyEntryEditor({
   } = useForm<{ draft: DutyDraft }>({ defaultValues: { draft: initial } });
   const draft = useWatch({ control, name: "draft" });
   const [issue, setIssue] = useState("");
+  const [pendingDuty, setPendingDuty] = useState<{
+    data: CreateDuty;
+    previousJourneys: readonly Pick<Entry, "id" | "train" | "dutyDate">[];
+  }>();
+  const [reviewSaved, setReviewSaved] = useState(false);
   const [nextType, setNextType] = useState<DutyType>();
   const mutation = useRegisterMutation(true);
   const [discard, setDiscard] = useState(false);
@@ -210,6 +221,7 @@ export function DutyEntryEditor({
     else close();
   }
 
+  const lookupTrigger = useRef<(() => void) | null>(null);
   const automatic = useRef<OnlineTrainValues>({});
   const touched = useRef<Set<string>>(new Set());
 
@@ -332,15 +344,61 @@ export function DutyEntryEditor({
     }
     if (payload.kind === "create") {
       const data = omitUnsetCreateFields(payload.parsed.data);
-      void mutation.submit(() => dutyApi.create(registerId, data), saved);
+      const candidate =
+        data.dutyType === "TRAIN_DUTY" &&
+        !data.continuousDutyId &&
+        data.actualDepartureAt
+          ? continuousDutyCandidate(
+              entries ?? [],
+              data.actualDepartureAt,
+              data.manualSignOnAt,
+            )
+          : undefined;
+      if (candidate?.kind === "confirm") {
+        setPendingDuty({ data, previousJourneys: candidate.previousJourneys });
+        return;
+      }
+      saveNewDuty(data);
     } else if (entry?.registerId === registerId) {
       const data = payload.parsed.data;
       void mutation.submit(() => dutyApi.update(entry.id, data), saved);
     }
   }
 
+  function saveNewDuty(data: CreateDuty) {
+    void mutation.submit(() => dutyApi.create(registerId, data), saved);
+  }
+
+  const reviewCandidates =
+    entry && !isDirty ? savedContinuousDutyCandidate(entries ?? [], entry) : [];
+
+  const candidateInDraft =
+    !entry &&
+    draft.dutyType === "TRAIN_DUTY" &&
+    !draft.continuousDutyId &&
+    draft.actualDepartureAt
+      ? continuousDutyCandidate(
+          entries ?? [],
+          draft.actualDepartureAt,
+          draft.manualSignOnAt,
+        )
+      : undefined;
+  const openGroup =
+    candidateInDraft?.kind === "open"
+      ? candidateInDraft.previous.continuousDutyId
+      : null;
   const preview = previewDutyDraft(
-    draft,
+    openGroup
+      ? {
+          ...draft,
+          continuousDutyId: openGroup,
+          continuousComplete: draft.manualSignOffAt
+            ? true
+            : draft.actualArrivalAt
+              ? null
+              : false,
+        }
+      : draft,
     { id: registerId, from: dates[0] ?? "", to: dates.at(-1) ?? "" },
     entries ?? (entry ? [entry] : []),
     entry,
@@ -352,6 +410,30 @@ export function DutyEntryEditor({
   const primary = preview?.rows.find((r) => r.date === draft.dutyDate);
   const continuations =
     preview?.rows.filter((r) => r.date !== draft.dutyDate) ?? [];
+  const arrivalRow = continuations.find(
+    ({ journeyProjection }) => journeyProjection?.arrival.state === "value",
+  );
+  const linked = !!draft.continuousDutyId;
+  const savedMember =
+    entry && entry.continuousDutyId === draft.continuousDutyId;
+  const previousMember =
+    !!draft.continuousDutyId &&
+    (draft.continuousDutyId === "previous" ||
+      (entries ?? []).some(
+        (other) =>
+          other.id !== entry?.id &&
+          other.continuousDutyId === draft.continuousDutyId &&
+          (other.timings.actualDepartureAt ?? other.dutyDate) <
+            (draft.actualDepartureAt || draft.dutyDate),
+      ));
+  const showSignOn =
+    !openGroup &&
+    (!linked ||
+      (savedMember
+        ? !!entry?.calculation?.effectiveSignOnAt ||
+          (!previousMember && !draft.actualDepartureAt)
+        : !previousMember));
+  const showSignOff = !linked || draft.continuousComplete !== false;
   const train = hasTrain(draft.dutyType);
   const busy = mutation.busy || mutation.blocked;
   const formId = "duty-editor-heading";
@@ -388,10 +470,16 @@ export function DutyEntryEditor({
             })
           }
         />
+        {field !== "actualArrivalAt" && pairedField && draft[pairedField] && (
+          <Typography variant="caption">
+            Scheduled: {formatClock(draft[pairedField])}
+          </Typography>
+        )}
         <Box component="details">
           <Box component="summary">
-            {date ? formatCivilDate(date) || "Date" : "Date"}
-            {pairedField ? " / Schedule" : ""}
+            {field === "actualArrivalAt"
+              ? "Arrival details"
+              : `${date ? formatCivilDate(date) || "Date" : "Date"}${pairedField ? " / Schedule" : ""}`}
           </Box>
           <DateField
             label={`${label} date`}
@@ -410,6 +498,26 @@ export function DutyEntryEditor({
           )}
         </Box>
       </Stack>
+    );
+  }
+
+  function arrivalClock(arrival: ProjectedCell<string> | undefined) {
+    const editor = journeyClock(
+      "actualArrivalAt",
+      "Arrival",
+      "scheduledArrivalAt",
+    );
+    const recorded =
+      arrival?.state === "value" ? formatClock(arrival.value) : "";
+    if (!recorded || recorded === formatClock(draft.actualArrivalAt))
+      return editor;
+    return (
+      <Box component="details">
+        <Box component="summary" aria-label="Edit arrival details">
+          {recorded}
+        </Box>
+        {editor}
+      </Box>
     );
   }
 
@@ -475,24 +583,17 @@ export function DutyEntryEditor({
     const code = `${side}StationCode` as const;
     const name = `${side}StationName` as const;
     return (
-      <Stack spacing={0.5}>
-        <LookupField
-          compact
-          label={side === "from" ? "From Station" : "To Station"}
-          value={draft[code]}
-          display={draft[code] || draft[name]}
-          search={stations}
-          change={(value) => change({ [code]: "", [name]: value })}
-          choose={(option) =>
-            change({ [code]: option.key, [name]: option.title })
-          }
-        />
-        {draft[code] && draft[name] && (
-          <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
-            {draft[name]}
-          </Typography>
-        )}
-      </Stack>
+      <LookupField
+        compact
+        showOptionTitle={false}
+        label={side === "from" ? "From Station" : "To Station"}
+        value={draft[code]}
+        search={stations}
+        change={(value) => change({ [code]: value.toUpperCase(), [name]: "" })}
+        choose={(option) =>
+          change({ [code]: option.key, [name]: option.title })
+        }
+      />
     );
   }
 
@@ -555,6 +656,7 @@ export function DutyEntryEditor({
             label="Train No. / Duty Type"
             placeholder="Train / Duty"
             value={draft.trainNumber}
+            submitLookup={() => lookupTrigger.current?.()}
             display={
               draft.dutyType === "TRAIN_DUTY"
                 ? draft.trainNumber
@@ -601,6 +703,68 @@ export function DutyEntryEditor({
             <Typography variant="body2">{draft.trainName}</Typography>
           )}
           {draft.dutyType === "TRAIN_DUTY" && (
+            <Box component="details">
+              <Box component="summary">Duty corrections</Box>
+              {entry?.continuousDutyId ? (
+                <TextField
+                  select
+                  fullWidth
+                  label="Continuous duty"
+                  value={
+                    draft.continuousComplete === null
+                      ? "automatic"
+                      : draft.continuousComplete
+                        ? "complete"
+                        : "ongoing"
+                  }
+                  onChange={(event) =>
+                    change({
+                      continuousComplete: event.target.value === "complete",
+                    })
+                  }
+                >
+                  <MenuItem value="automatic" disabled>
+                    Automatic Sign Off
+                  </MenuItem>
+                  <MenuItem value="ongoing">Without Sign Off</MenuItem>
+                  <MenuItem value="complete">Complete duty</MenuItem>
+                </TextField>
+              ) : (
+                <TextField
+                  select
+                  fullWidth
+                  label="Duty"
+                  value={
+                    !linked
+                      ? "single"
+                      : draft.continuousDutyId !== "previous"
+                        ? "start"
+                        : draft.continuousComplete
+                          ? "complete"
+                          : "continue"
+                  }
+                  onChange={(event) => {
+                    const mode = event.target.value;
+                    change({
+                      continuousDutyId:
+                        mode === "single"
+                          ? ""
+                          : mode === "start"
+                            ? crypto.randomUUID()
+                            : "previous",
+                      continuousComplete: mode === "complete",
+                    });
+                  }}
+                >
+                  <MenuItem value="single">Single journey</MenuItem>
+                  <MenuItem value="start">Start without Sign Off</MenuItem>
+                  <MenuItem value="continue">Continue previous duty</MenuItem>
+                  <MenuItem value="complete">Complete previous duty</MenuItem>
+                </TextField>
+              )}
+            </Box>
+          )}
+          {draft.dutyType === "TRAIN_DUTY" && (
             <InlineTrainSuggestions
               number={draft.trainNumber}
               date={draft.journeyDate || draft.dutyDate}
@@ -608,7 +772,11 @@ export function DutyEntryEditor({
               current={draft}
               apply={change}
               autoFill={autoFill}
+              lookupTrigger={lookupTrigger}
             />
+          )}
+          {openGroup && (
+            <Typography variant="caption">Continuing the open duty.</Typography>
           )}
           {draft.dutyType === "IN_ROUTE" && (
             <InRouteClassificationField
@@ -638,7 +806,7 @@ export function DutyEntryEditor({
           </Box>
         </TableCell>
         <TableCell>{train ? station("from") : "—"}</TableCell>
-        <TableCell>{train ? station("to") : "—"}</TableCell>
+        <TableCell>{train && !arrivalRow ? station("to") : "—"}</TableCell>
         <TableCell>
           {train
             ? journeyClock(
@@ -649,23 +817,27 @@ export function DutyEntryEditor({
             : "—"}
         </TableCell>
         <TableCell>
-          {train
-            ? journeyClock("actualArrivalAt", "Arrival", "scheduledArrivalAt")
+          {train && !arrivalRow
+            ? arrivalClock(primary?.journeyProjection?.arrival)
             : "—"}
         </TableCell>
         <TableCell>
-          {signing(
-            "manualSignOnAt",
-            "Sign On",
-            preview?.signing?.effectiveSignOnAt,
-          )}
+          {showSignOn &&
+            signing(
+              "manualSignOnAt",
+              "Sign On",
+              preview?.signing?.effectiveSignOnAt,
+            )}
         </TableCell>
         <TableCell>
-          {signing(
-            "manualSignOffAt",
-            "Sign Off",
-            preview?.signing?.effectiveSignOffAt,
-          )}
+          {showSignOff &&
+            (arrivalRow && primary?.journeyProjection?.signOff.state !== "value"
+              ? "—"
+              : signing(
+                  "manualSignOffAt",
+                  "Sign Off",
+                  preview?.signing?.effectiveSignOffAt,
+                ))}
         </TableCell>
         <TableCell>
           {[formatDuration(primary?.runningMinutes), primary?.column8Marker]
@@ -715,8 +887,8 @@ export function DutyEntryEditor({
               ? "—"
               : "";
         const journey = next.journeyProjection;
-        const stationText = (v: { code: string | null; name: string | null }) =>
-          [v.code, v.name].filter(Boolean).join(" · ");
+        const stationText = (station: { code: string | null }) =>
+          station.code ?? "";
         const values = [
           formatCivilDate(next.date),
           [
@@ -726,11 +898,17 @@ export function DutyEntryEditor({
             .filter(Boolean)
             .join(" · "),
           project(journey?.fromStation, stationText),
-          project(journey?.toStation, stationText),
+          next === arrivalRow
+            ? station("to")
+            : project(journey?.toStation, stationText),
           project(journey?.departure, formatClock),
-          project(journey?.arrival, formatClock),
+          next === arrivalRow
+            ? arrivalClock(journey?.arrival)
+            : project(journey?.arrival, formatClock),
           project(journey?.signOn, formatClock),
-          project(journey?.signOff, formatClock),
+          journey?.signOff.state === "value"
+            ? signing("manualSignOffAt", "Sign Off", journey.signOff.value)
+            : project(journey?.signOff, formatClock),
           next.column8Marker,
           formatDuration(next.effectiveDutyMinutes),
           formatDuration(next.effectiveProgressiveMinutes),
@@ -760,6 +938,11 @@ export function DutyEntryEditor({
               "& .MuiButton-root": { minHeight: 44 },
             }}
           >
+            {reviewCandidates.length > 1 && (
+              <Button disabled={busy} onClick={() => setReviewSaved(true)}>
+                Review continuous duty
+              </Button>
+            )}
             {issue && <ErrorState message={issue} />}
             {mutation.message && <ErrorState message={mutation.message} />}
             {mutation.issues.map((message) => (
@@ -784,6 +967,63 @@ export function DutyEntryEditor({
               </Button>
             </Stack>
           </Stack>
+          <ConfirmationDialog
+            open={!!pendingDuty}
+            title="Continue the previous duty?"
+            message={`Did you work these trains and the new journey without signing off between them? ${
+              pendingDuty?.previousJourneys
+                .map(
+                  ({ train, dutyDate }) =>
+                    `${train.number ?? "Train"} (${formatCivilDate(dutyDate)})`,
+                )
+                .join(", ") ?? ""
+            }`}
+            confirmLabel="Yes"
+            cancelLabel="No"
+            onDismiss={() => setPendingDuty(undefined)}
+            onCancel={() => {
+              if (pendingDuty) saveNewDuty(pendingDuty.data);
+              setPendingDuty(undefined);
+            }}
+            onConfirm={() => {
+              if (pendingDuty)
+                saveNewDuty({
+                  ...pendingDuty.data,
+                  continuousDutyId: "previous",
+                  continuousComplete: null,
+                  confirmContinuousEntryIds: pendingDuty.previousJourneys.map(
+                    ({ id }) => id,
+                  ),
+                });
+              setPendingDuty(undefined);
+            }}
+          />
+          <ConfirmationDialog
+            open={reviewSaved && reviewCandidates.length > 1}
+            title="One continuous duty?"
+            message={`Did you work these trains without signing off between them? ${reviewCandidates
+              .map(
+                (journey) =>
+                  `${journey.train.number ?? "Train"} (${formatCivilDate(journey.dutyDate)})`,
+              )
+              .join(", ")}`}
+            confirmLabel="Yes"
+            cancelLabel="No"
+            onCancel={() => setReviewSaved(false)}
+            onConfirm={() => {
+              setReviewSaved(false);
+              if (!entry || reviewCandidates.length < 2) return;
+              void mutation.submit(
+                () =>
+                  dutyApi.update(entry.id, {
+                    linkContinuousEntryIds: reviewCandidates
+                      .filter(({ id }) => id !== entry.id)
+                      .map(({ id }) => id),
+                  }),
+                saved,
+              );
+            }}
+          />
           <ConfirmationDialog
             open={discard}
             title="Discard unsaved changes?"

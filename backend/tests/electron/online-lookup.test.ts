@@ -1,8 +1,23 @@
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createCredentialSession } from "../../src/electron/ipc/train/online-lookup.credential.js";
+import {
+  createCredentialSession,
+  createSealedGatewayTokenStore,
+  createWindowsGatewayTokenStore,
+  prepareWindowsCredentialProfile,
+  loadPortableGatewayToken,
+  personalGatewayOrigin,
+} from "../../src/electron/ipc/train/online-lookup.credential.js";
 import { createOnlineLookupIpc } from "../../src/electron/ipc/train/online-lookup.ipc.js";
 
 let root: string;
@@ -252,4 +267,168 @@ it("composes the Electron IPC runner with reported RailCore timings and session-
   expect(await ipc(true, 1, "lookup", [request])).toMatchObject({
     code: "credential-unavailable",
   });
+});
+
+it("restores an encrypted gateway token on relaunch and removes it through trusted IPC", async () => {
+  const folder = await realpath(root);
+  const file = await keyFile("gateway.key", firstKey);
+  const opaque = Buffer.from([12, 93, 7, 61]);
+  const seal = vi.fn(async () => opaque);
+  const store = createSealedGatewayTokenStore(folder, {
+    isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: seal,
+    decryptStringAsync: async (bytes) => {
+      expect(bytes).toEqual(opaque);
+      return { result: firstKey };
+    },
+  });
+  const first = createCredentialSession(
+    async () => file,
+    (value) => value === firstKey,
+    () => store,
+  );
+  expect(await first.select()).toEqual({ configured: true });
+  expect(seal).toHaveBeenCalledWith(firstKey);
+  expect(await readFile(join(folder, "gateway-session.sealed"))).toEqual(
+    opaque,
+  );
+  first.clear();
+
+  const next = createCredentialSession(
+    async () => null,
+    (value) => value === firstKey,
+    () => store,
+  );
+  await next.restore();
+  const ipc = createOnlineLookupIpc(next, async () => ({
+    kind: "unavailable",
+    reason: "no-run",
+  }));
+  expect(await ipc(true, 1, "credential-status", [])).toEqual({
+    configured: true,
+  });
+  expect(await ipc(false, 1, "clear-credential", [])).toMatchObject({
+    code: "invalid-request",
+  });
+  expect(await ipc(true, 1, "clear-credential", [])).toEqual({
+    configured: false,
+  });
+  await next.restore();
+  expect(next.status()).toEqual({ configured: false });
+  await expect(
+    readFile(join(folder, "gateway-session.sealed")),
+  ).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("fails closed on unavailable encryption and does not store plaintext", async () => {
+  const folder = await realpath(root);
+  const file = await keyFile("gateway.key", firstKey);
+  const seal = vi.fn(async () => Buffer.from("unreachable"));
+  const store = createSealedGatewayTokenStore(folder, {
+    isAsyncEncryptionAvailable: async () => false,
+    encryptStringAsync: seal,
+    decryptStringAsync: async () => {
+      throw new Error("unreachable");
+    },
+  });
+  const session = createCredentialSession(
+    async () => file,
+    undefined,
+    () => store,
+  );
+  expect(await session.select()).toEqual({ configured: false });
+  expect(seal).not.toHaveBeenCalled();
+  await expect(
+    readFile(join(folder, "gateway-session.sealed")),
+  ).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("leaves an unreadable protected token unavailable and rejects linked replacement paths", async () => {
+  const folder = await realpath(root);
+  const opaque = Buffer.from([5, 42, 90]);
+  const store = createSealedGatewayTokenStore(folder, {
+    isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async () => opaque,
+    decryptStringAsync: async () => {
+      throw new Error("other Windows user");
+    },
+  });
+  store.save(opaque);
+  const session = createCredentialSession(
+    async () => null,
+    undefined,
+    () => store,
+  );
+  await session.restore();
+  expect(session.status()).toEqual({ configured: false });
+  store.forget();
+  const target = await keyFile("unrelated.key", secondKey);
+  await symlink(target, join(folder, "gateway-session.sealed"));
+  expect(() => store.save(opaque)).toThrow("Unsafe credential file.");
+  expect(await readFile(target, "utf8")).toBe(secondKey);
+});
+
+it("migrates the v1.0.2 token and restores it with a different portable profile", async () => {
+  const folder = await realpath(root);
+  const legacy = join(folder, "previous-usb");
+  const updated = join(folder, "reconnected-usb");
+  await mkdir(legacy);
+  await mkdir(updated);
+  const token = "otta-gateway-" + "A".repeat(43);
+  const envelope = Buffer.from([1, 4, 8, 12]);
+  const sealer = {
+    isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async (value: string) => {
+      expect(value).toBe(token);
+      return Buffer.from(envelope);
+    },
+    decryptStringAsync: async (bytes: Buffer) => {
+      expect(bytes).toEqual(envelope);
+      return { result: token };
+    },
+  };
+  createSealedGatewayTokenStore(legacy, sealer).save(envelope);
+  expect(
+    await createWindowsGatewayTokenStore(folder, legacy, sealer).load(),
+  ).toBe(token);
+  expect(
+    await readFile(join(folder, "OT-TA-Credentials", "gateway-session.sealed")),
+  ).toEqual(envelope);
+  const store = createWindowsGatewayTokenStore(folder, updated, sealer);
+  expect(await store.load()).toBe(token);
+});
+
+it("carries the old Chromium encryption state into the stable profile only once", async () => {
+  const legacy = join(root, "old-profile");
+  await mkdir(legacy);
+  const state = join(legacy, "Local State");
+  await writeFile(state, "synthetic wrapped key");
+  const profile = prepareWindowsCredentialProfile(root, legacy);
+  expect(await readFile(join(profile, "Local State"), "utf8")).toBe(
+    "synthetic wrapped key",
+  );
+  await writeFile(state, "different key");
+  prepareWindowsCredentialProfile(root, legacy);
+  expect(await readFile(join(profile, "Local State"), "utf8")).toBe(
+    "synthetic wrapped key",
+  );
+});
+
+it("loads only the private application-relative gateway configuration after relocation", async () => {
+  const token = "otta-gateway-" + "A".repeat(43);
+  const original = join(root, "original");
+  const moved = join(root, "another-drive");
+  await mkdir(original);
+  await mkdir(moved);
+  const content = `OTTA_HOSTED_LOOKUP_GATEWAY_ORIGIN=${personalGatewayOrigin}\r\nOTTA_GATEWAY_ACCESS_TOKEN=${token}\r\n`;
+  await writeFile(join(original, ".env"), content);
+  expect(await loadPortableGatewayToken(original)).toBe(token);
+  expect(await loadPortableGatewayToken(moved)).toBeUndefined();
+  await writeFile(join(moved, ".env"), content);
+  expect(await loadPortableGatewayToken(moved)).toBe(token);
+  await writeFile(
+    join(moved, ".env"),
+    content.replace(personalGatewayOrigin, "https://example.com"),
+  );
+  expect(await loadPortableGatewayToken(moved)).toBeUndefined();
 });
