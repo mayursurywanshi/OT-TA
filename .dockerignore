@@ -328,6 +328,7 @@ README.md
 !frontend/src/modules/ot/printed-documents/printed-documents-page.tsx
 !frontend/src/modules/ot/printed-documents/document-filters.tsx
 !frontend/src/modules/ot/printed-documents/printed-documents.test.ts
+!frontend/src/modules/ot/printed-documents/web-document-api.ts
 
 # Keep private reference and diagnostic evidence out of build contexts.
 **/1001951251.[jJ][pP][gG]
