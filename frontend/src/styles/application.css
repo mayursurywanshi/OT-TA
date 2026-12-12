@@ -16,6 +16,15 @@
   .application-main {
     min-width: 0;
     overflow: auto;
+    background-image: linear-gradient(
+      to top right,
+      #c4e5bd 0%,
+      #e5f3e1 27%,
+      #ffffff 44%,
+      #ffffff 56%,
+      #ffe7ce 73%,
+      #ffca94 100%
+    );
   }
 }
 
@@ -23,5 +32,57 @@
   .application-header,
   .application-footer {
     display: none;
+  }
+}
+
+@media screen {
+  .application-header,
+  .application-footer {
+    position: relative;
+    z-index: 1;
+  }
+
+  .application-header {
+    box-shadow: 0 2px 8px rgb(11 37 69 / 14%);
+  }
+
+  .application-footer {
+    box-shadow: 0 -2px 8px rgb(11 37 69 / 9%);
+  }
+
+  .application-main
+    .MuiPaper-outlined:not([data-print-preview] *, .otta-print-document *) {
+    box-shadow: 0 2px 8px rgb(11 37 69 / 9%);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .application-main
+      article.MuiPaper-outlined:hover:not(
+        [data-print-preview] *,
+        .otta-print-document *
+      ) {
+      box-shadow: 0 6px 16px rgb(11 37 69 / 14%);
+    }
+
+    .application-brand:hover {
+      background-color: rgb(255 255 255 / 10%);
+    }
+  }
+
+  .application-brand {
+    appearance: none;
+    background: transparent;
+    border: 0;
+    border-radius: 8px;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    padding: 0;
+    text-align: start;
+  }
+
+  .application-brand:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 4px;
   }
 }

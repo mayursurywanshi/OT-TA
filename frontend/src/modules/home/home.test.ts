@@ -5,15 +5,15 @@ import App from "../../App.js";
 import { ConnectionFeedback } from "../../components/common/connection-feedback.js";
 
 describe("main dashboard", () => {
-  it("opens with generic welcome, OT, reserved TA, and health diagnostics", () => {
+  it("opens with personalised welcome, OT, reserved TA, and health diagnostics", () => {
     const markup = renderToStaticMarkup(createElement(App));
     expect(markup).toContain('src="/assets/indian-railways-logo.png"');
-    expect(markup).toMatch(/<h1[^>]*>Welcome<\/h1>/);
+    expect(markup).toMatch(/<h1[^>]*>Welcome Rangnath Maruthi<\/h1>/);
     expect(markup).toContain("Select a module to continue.");
     expect(markup).toContain("Overtime Allowance");
     expect(markup).toContain("Travelling Allowance");
     expect(markup).toContain("Coming Soon");
-    expect(markup.match(/<button[^>]*>/g)).toHaveLength(2);
+    expect(markup.match(/<button[^>]*>/g)).toHaveLength(3);
     expect(markup).toContain(">Open OT</button>");
     expect(markup).toContain(">Health verification</button>");
     expect(markup).toContain("Checking backend connection");

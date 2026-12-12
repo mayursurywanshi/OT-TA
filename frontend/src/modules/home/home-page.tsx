@@ -15,7 +15,10 @@ export function HomePage({
 }) {
   return (
     <Stack spacing={3}>
-      <PageHeading title="Welcome" description="Select a module to continue." />
+      <PageHeading
+        title="Welcome Rangnath Maruthi"
+        description="Select a module to continue."
+      />
       <Box
         component="section"
         aria-label="Module selection"

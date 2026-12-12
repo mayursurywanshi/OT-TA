@@ -140,6 +140,58 @@
       border-color: var(--otta-web-interactive);
     }
 
+    @scope (.application-main) to ([data-print-preview]) {
+      .MuiOutlinedInput-root {
+        border-radius: 10px;
+      }
+
+      .MuiOutlinedInput-root:not(
+          .MuiInputBase-adornedStart,
+          .MuiInputBase-multiline
+        )
+        > .MuiOutlinedInput-input {
+        padding-inline-start: 16px;
+      }
+
+      .MuiOutlinedInput-root:not(.Mui-disabled, .Mui-readOnly) {
+        background-color: var(--otta-web-card);
+      }
+
+      .MuiOutlinedInput-root:not(.Mui-error, .Mui-disabled)
+        > .MuiOutlinedInput-notchedOutline {
+        border-color: #64748b;
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        .MuiOutlinedInput-root:not(
+            .Mui-error,
+            .Mui-disabled,
+            .Mui-readOnly,
+            .Mui-focused
+          ):hover
+          > .MuiOutlinedInput-notchedOutline {
+          border-color: var(--otta-web-primary);
+        }
+      }
+
+      .MuiOutlinedInput-root.Mui-focused:not(.Mui-error, .Mui-disabled)
+        > .MuiOutlinedInput-notchedOutline {
+        border-width: 2px;
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        .MuiOutlinedInput-notchedOutline {
+          transition: border-color 150ms ease;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .MuiOutlinedInput-notchedOutline {
+          transition: none;
+        }
+      }
+    }
+
     :scope :focus-visible,
     :scope .MuiButton-root.Mui-focusVisible,
     :scope .MuiIconButton-root.Mui-focusVisible {

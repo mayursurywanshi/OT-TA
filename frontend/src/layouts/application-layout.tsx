@@ -2,9 +2,17 @@ import { Box, Container, Stack, Typography } from "@mui/material";
 import type { ReactNode } from "react";
 import { application } from "../../../shared/constants/application.js";
 
-export function ApplicationBrand() {
+export function ApplicationBrand({ onClick }: { onClick?: () => void }) {
   return (
-    <Stack direction="row" spacing={1.5} sx={{ alignItems: "center" }}>
+    <Stack
+      component={onClick ? "button" : "div"}
+      type={onClick ? "button" : undefined}
+      onClick={onClick}
+      className={onClick ? "application-brand" : undefined}
+      direction="row"
+      spacing={1.5}
+      sx={{ alignItems: "center" }}
+    >
       <Box
         component="img"
         src="/assets/indian-railways-logo.png"
@@ -13,11 +21,11 @@ export function ApplicationBrand() {
         height={1270}
         sx={{ width: 56, height: "auto", flexShrink: 0, display: "block" }}
       />
-      <Box>
-        <Typography variant="h1" component="div">
+      <Box component="span">
+        <Typography variant="h1" component="span" sx={{ display: "block" }}>
           {application.name}
         </Typography>
-        <Typography variant="body2">
+        <Typography variant="body2" component="span" sx={{ display: "block" }}>
           Overtime &amp; Travelling Allowance
         </Typography>
       </Box>
@@ -25,7 +33,13 @@ export function ApplicationBrand() {
   );
 }
 
-export function ApplicationHeader({ actions }: { actions?: ReactNode }) {
+export function ApplicationHeader({
+  actions,
+  onBrandClick,
+}: {
+  actions?: ReactNode;
+  onBrandClick?: () => void;
+}) {
   return (
     <Box
       component="header"
@@ -44,7 +58,7 @@ export function ApplicationHeader({ actions }: { actions?: ReactNode }) {
             py: 2,
           }}
         >
-          <ApplicationBrand />
+          <ApplicationBrand onClick={onBrandClick} />
           {actions && (
             <Box
               component="nav"
@@ -106,15 +120,17 @@ export function ApplicationFooter() {
 export function ApplicationLayout({
   children,
   actions,
+  onBrandClick,
   wide,
 }: {
   children: ReactNode;
   actions?: ReactNode;
+  onBrandClick?: () => void;
   wide?: boolean;
 }) {
   return (
     <div className="application-layout">
-      <ApplicationHeader actions={actions} />
+      <ApplicationHeader actions={actions} onBrandClick={onBrandClick} />
       <ApplicationMain wide={wide}>{children}</ApplicationMain>
       <ApplicationFooter />
     </div>

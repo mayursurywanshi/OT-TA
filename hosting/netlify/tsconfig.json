@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true
+  },
+  "include": [
+    "backend",
+    "functions",
+    "hosted-print-output.ts",
+    "tests",
+    "../../frontend/src/services/api.ts"
+  ]
+}

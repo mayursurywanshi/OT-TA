@@ -165,6 +165,7 @@ export function DutyEntryEditor({
   close,
   saved,
   reconcile,
+  leaveFromHeader,
 }: {
   registerId: number;
   entries?: Entry[];
@@ -175,6 +176,7 @@ export function DutyEntryEditor({
   close: () => void;
   saved: (entry: Entry) => void;
   reconcile: () => void;
+  leaveFromHeader?: React.RefObject<((destination: () => void) => void) | null>;
 }) {
   const initial = makeDraft(
     seed ? (seed.date ?? "") : (initialDate ?? dates[0] ?? ""),
@@ -205,7 +207,7 @@ export function DutyEntryEditor({
   const [reviewSaved, setReviewSaved] = useState(false);
   const [nextType, setNextType] = useState<DutyType>();
   const mutation = useRegisterMutation(true);
-  const [discard, setDiscard] = useState(false);
+  const [discard, setDiscard] = useState<{ run: () => void } | null>(null);
   const start = useRef<HTMLTableRowElement>(null);
   const focusTrain = Boolean(seed?.date || seed?.trainNumber || seed?.dutyType);
   const [detailDate, setDetailDate] = useState("");
@@ -219,10 +221,30 @@ export function DutyEntryEditor({
       control.setSelectionRange(control.value.length, control.value.length);
   }, [focusTrain]);
 
+  useEffect(() => {
+    if (!leaveFromHeader) return;
+    leaveFromHeader.current = (destination) => {
+      if (mutation.busy) return;
+      if (mutation.blocked) reconcile();
+      else if (isDirty || seed) setDiscard({ run: destination });
+      else destination();
+    };
+    return () => {
+      leaveFromHeader.current = null;
+    };
+  }, [
+    leaveFromHeader,
+    mutation.busy,
+    mutation.blocked,
+    reconcile,
+    isDirty,
+    seed,
+  ]);
+
   function cancel() {
     if (mutation.busy) return;
     if (mutation.blocked) reconcile();
-    else if (isDirty || seed) setDiscard(true);
+    else if (isDirty || seed) setDiscard({ run: close });
     else close();
   }
 
@@ -1062,14 +1084,14 @@ export function DutyEntryEditor({
             }}
           />
           <ConfirmationDialog
-            open={discard}
+            open={Boolean(discard)}
             title="Discard unsaved changes?"
             message="Your changes to this duty have not been saved."
             cancelLabel="Continue Editing"
             confirmLabel="Discard Changes"
             destructive
-            onCancel={() => setDiscard(false)}
-            onConfirm={close}
+            onCancel={() => setDiscard(null)}
+            onConfirm={() => discard?.run()}
           />
           <ConfirmationDialog
             open={Boolean(nextType)}

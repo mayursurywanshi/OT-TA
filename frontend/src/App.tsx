@@ -38,6 +38,7 @@ export default function App() {
   const [savedQuery, setSavedQuery] = useState(initialSavedRegisterQuery);
   const connection = useBackendConnection();
   const shouldFocus = useRef(false);
+  const leaveDuty = useRef<((destination: () => void) => void) | null>(null);
 
   function navigate(destination: Screen, registerId?: number) {
     shouldFocus.current = true;
@@ -61,6 +62,23 @@ export default function App() {
     setRoutes((current) =>
       current.length > 1 ? current.slice(0, -1) : [{ screen: previous }],
     );
+  }
+
+  function openModuleHome() {
+    if (screen === initialScreen || screen === "ot.dashboard") return;
+    if (!screen.startsWith("ot.")) {
+      navigate(initialScreen);
+      return;
+    }
+
+    const showDashboard = () => {
+      shouldFocus.current = true;
+      setSavedQuery(initialSavedRegisterQuery);
+      setRoutes([{ screen: initialScreen }, { screen: "ot.dashboard" }]);
+    };
+    if (screen === "ot.register.duty" && leaveDuty.current)
+      leaveDuty.current(showDashboard);
+    else showDashboard();
   }
 
   function openCreated(id: number) {
@@ -125,6 +143,7 @@ export default function App() {
           <DutyRegisterPage
             key={selectedId}
             id={selectedId}
+            leaveFromHeader={leaveDuty}
             justCreated={justCreated && selectedId !== null}
             preview={() =>
               navigate("ot.print.preview", selectedId ?? undefined)
@@ -151,6 +170,7 @@ export default function App() {
       >
         <NewRegisterPage
           back={back}
+          onBrandClick={openModuleHome}
           home={() => navigate(initialScreen)}
           created={openCreated}
         />
@@ -160,6 +180,7 @@ export default function App() {
 
   return (
     <ApplicationLayout
+      onBrandClick={openModuleHome}
       wide={screen === "ot.register.duty" && selectedId !== null}
       actions={
         screen !== initialScreen && (
@@ -170,6 +191,7 @@ export default function App() {
       <div
         key={screen}
         data-web-screen={webScreen}
+        data-print-preview={screen === "ot.print.preview" || undefined}
         tabIndex={-1}
         ref={focusScreen}
       >

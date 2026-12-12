@@ -1,0 +1,21 @@
+[build]
+  command = "npm ci --omit=dev --prefix hosting/netlify && node hosting/netlify/build.mjs && node hosting/netlify/prepare-chromium.mjs"
+  publish = "dist/hosted-web"
+
+[build.environment]
+  NODE_VERSION = "24"
+
+[functions]
+  directory = "hosting/netlify/functions"
+  node_bundler = "esbuild"
+
+[functions.hosted-api]
+  included_files = ["dist/hosted-web/**", "dist/hosted-runtime/chrome-headless-shell-linux64.tar.gz"]
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "no-referrer"
+    X-Robots-Tag = "noindex, nofollow"

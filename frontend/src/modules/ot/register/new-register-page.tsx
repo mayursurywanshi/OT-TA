@@ -34,10 +34,12 @@ const grid = {
 export function NewRegisterPage({
   back,
   home,
+  onBrandClick,
   created,
 }: {
   back: () => void;
   home: () => void;
+  onBrandClick?: () => void;
   created: (id: number) => void;
 }) {
   const {
@@ -155,6 +157,7 @@ export function NewRegisterPage({
 
   return (
     <ApplicationLayout
+      onBrandClick={onBrandClick && (() => leave(onBrandClick))}
       actions={
         <NavigationActions
           back={() => leave(back)}

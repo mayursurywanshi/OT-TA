@@ -148,6 +148,7 @@ function RegisterSession({
   savedRegisters,
   justCreated,
   preview,
+  leaveFromHeader,
 }: {
   id: number | null;
   connection: ConnectionFeedbackProps;
@@ -155,6 +156,7 @@ function RegisterSession({
   savedRegisters: () => void;
   justCreated: boolean;
   preview: () => void;
+  leaveFromHeader?: React.RefObject<((destination: () => void) => void) | null>;
 }) {
   const validId = id !== null && Number.isSafeInteger(id) && id > 0 ? id : null;
   const [register, setRegister] = useState<OtRegister>();
@@ -474,6 +476,7 @@ function RegisterSession({
                           : undefined,
                       content: (
                         <DutyEntryEditor
+                          leaveFromHeader={leaveFromHeader}
                           key={
                             editor.kind === "add"
                               ? `blank-${editor.slot}`
