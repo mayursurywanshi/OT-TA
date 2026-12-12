@@ -1,3 +1,7 @@
+import {
+  webProvisionalEntries,
+  provisionalNotice,
+} from "../duty-entry/web-provisional-journey.js";
 import { useEffect, useState } from "react";
 import { RegisterPaperPreview } from "./register-paper-preview.js";
 import {
@@ -36,7 +40,10 @@ export function WebPrintDocument({
                   error:
                     "The saved register changed. Refresh the preview before printing.",
                 }
-              : snapshot,
+              : webProvisionalEntries(snapshot.entries, snapshot.record.period)
+                    .provisional
+                ? { error: provisionalNotice }
+                : snapshot,
           );
       },
       () => {

@@ -107,6 +107,11 @@ export function InlineTrainSuggestions({
   const reference =
     found?.scheduledDeparture?.basis === "reference-timetable" ||
     found?.scheduledArrival?.basis === "reference-timetable";
+  const missingWebArrival =
+    !hasDesktopBridge &&
+    found?.status === "completed" &&
+    !found.actualArrival &&
+    !current.actualArrivalAt;
   return (
     <Box>
       <Typography variant="body2" role="status">
@@ -132,9 +137,11 @@ export function InlineTrainSuggestions({
                             ? "Journey disrupted. Verify actuals."
                             : found.sourceStale && found.status !== "completed"
                               ? "Stale live report. Verify actuals."
-                              : reference
-                                ? "Reference timetable only."
-                                : "Train details found."
+                              : missingWebArrival
+                                ? "Reported arrival unavailable. Enter the verified arrival date and time manually."
+                                : reference
+                                  ? "Reference timetable only."
+                                  : "Train details found."
                         : valid
                           ? ""
                           : "Choose the service date and enter a valid train number."}

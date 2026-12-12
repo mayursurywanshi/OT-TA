@@ -1,3 +1,8 @@
+import { isWebPrintOrigin } from "../print-preview/web-print-output.js";
+import {
+  provisionalJourneyDays,
+  provisionalNotice,
+} from "./web-provisional-journey.js";
 import {
   Box,
   Button,
@@ -410,6 +415,15 @@ export function DutyEntryEditor({
   const primary = preview?.rows.find((r) => r.date === draft.dutyDate);
   const continuations =
     preview?.rows.filter((r) => r.date !== draft.dutyDate) ?? [];
+  const provisional =
+    isWebPrintOrigin() && draft.dutyType === "TRAIN_DUTY"
+      ? provisionalJourneyDays(
+          draft.actualDepartureAt || null,
+          draft.scheduledArrivalAt || null,
+          draft.actualArrivalAt || null,
+          { from: dates[0] ?? "", to: dates.at(-1) ?? "" },
+        ).filter(({ date }) => !continuations.some((row) => row.date === date))
+      : [];
   const arrivalRow = continuations.find(
     ({ journeyProjection }) => journeyProjection?.arrival.state === "value",
   );
@@ -927,6 +941,26 @@ export function DutyEntryEditor({
           </TableRow>
         );
       })}
+      {provisional.map(({ date, destination }) => {
+        const values = [
+          formatCivilDate(date),
+          [draft.trainNumber, destination ? "" : "In Route"]
+            .filter(Boolean)
+            .join(" · "),
+          "",
+          destination ? draft.toStationCode : "",
+        ];
+        return (
+          <TableRow
+            key={date}
+            aria-label={`Provisional continuation for ${formatCivilDate(date)}`}
+          >
+            {Array.from({ length: 14 }, (_, index) => (
+              <TableCell key={index}>{values[index]}</TableCell>
+            ))}
+          </TableRow>
+        );
+      })}
       <TableRow className="duty-editor-actions">
         <TableCell colSpan={14} sx={{ position: "relative" }}>
           <Stack
@@ -938,6 +972,9 @@ export function DutyEntryEditor({
               "& .MuiButton-root": { minHeight: 44 },
             }}
           >
+            {provisional.length > 0 && (
+              <Typography role="status">{provisionalNotice}</Typography>
+            )}
             {reviewCandidates.length > 1 && (
               <Button disabled={busy} onClick={() => setReviewSaved(true)}>
                 Review continuous duty

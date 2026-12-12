@@ -1,3 +1,8 @@
+import { isWebPrintOrigin } from "../print-preview/web-print-output.js";
+import {
+  webProvisionalEntries,
+  provisionalNotice,
+} from "../duty-entry/web-provisional-journey.js";
 import { formatCivilDate } from "../../../utils/civil-format.js";
 import { Button, Stack, Typography } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
@@ -249,6 +254,10 @@ function RegisterSession({
     refresh();
   }
 
+  const webRows =
+    register && entries && isWebPrintOrigin()
+      ? webProvisionalEntries(entries, register.period)
+      : undefined;
   const currentSelection = validDutySelection(entries ?? [], selection);
   const selected = entries?.find(
     (entry) => entry.id === currentSelection?.entryId,
@@ -432,6 +441,9 @@ function RegisterSession({
             Select a date in the table to edit its duty. Scroll sideways to see
             all 14 columns.
           </Typography>
+          {webRows?.provisional && (
+            <Typography role="status">{provisionalNotice}</Typography>
+          )}
           <Stack spacing={0} ref={registerGrid}>
             <RegisterPaperHeading record={register} />
             <DutyTable
@@ -494,7 +506,7 @@ function RegisterSession({
                     }
                   : undefined
               }
-              entries={entries}
+              entries={webRows?.entries ?? entries}
               selection={currentSelection}
               select={(target) => {
                 if (!opening && !editor) setSelection(target);

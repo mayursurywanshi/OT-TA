@@ -175,9 +175,15 @@ export function registerWebDocumentRoutes(
         ]),
       );
       const list: ListingItem[] = [...indexed.values()].map(
-        ({ sha256: _sha256, ...record }) => ({
-          ...record,
-          id: record.filename,
+        ({ filename, registerId, generatedAt, bytes, from, to, pages }) => ({
+          filename,
+          registerId,
+          generatedAt,
+          bytes,
+          from,
+          to,
+          pages,
+          id: filename,
           integrity: "unavailable",
           legacy: false,
         }),

@@ -573,6 +573,7 @@ export function DutyTable({
                   </Fragment>
                 );
               if (entry.id === draft?.entryId) return null;
+              const provisional = row.id < 0;
               const selected =
                 selection?.entryId === entry.id && selection.rowId === row.id;
               return (
@@ -580,15 +581,22 @@ export function DutyTable({
                   {pageHeading(tableIndex)}
                   <TableRow
                     selected={selected}
+                    aria-label={
+                      provisional
+                        ? `Provisional continuation for ${formatCivilDate(row.dutyDate)}`
+                        : undefined
+                    }
                     onClick={
-                      select
+                      select && !provisional
                         ? () => select({ entryId: entry.id, rowId: row.id })
                         : undefined
                     }
-                    sx={paper ? undefined : { cursor: "pointer" }}
+                    sx={
+                      paper || provisional ? undefined : { cursor: "pointer" }
+                    }
                   >
                     <TableCell component="th" scope="row">
-                      {select ? (
+                      {select && !provisional ? (
                         <Button
                           aria-pressed={selected}
                           aria-label={`Select ${formatCivilDate(row.dutyDate)}, entry ${entry.id}, row ${row.id}`}

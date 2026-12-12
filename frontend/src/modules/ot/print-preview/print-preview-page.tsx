@@ -1,4 +1,8 @@
 import {
+  webProvisionalEntries,
+  provisionalNotice,
+} from "../duty-entry/web-provisional-journey.js";
+import {
   Box,
   Button,
   MenuItem,
@@ -77,11 +81,13 @@ export function PrintPreviewPage({
   const layout = validation?.request === request ? validation : undefined;
   const total = layout?.pages ?? 0;
   const shownPage = boundedPage(page, total);
-  const eligibility = previewEligibility(
-    request,
-    result,
-    layout?.status ?? "pending",
-  );
+  const webRows =
+    webOutput && result && "record" in result
+      ? webProvisionalEntries(result.entries, result.record.period)
+      : undefined;
+  const eligibility = webRows?.provisional
+    ? { eligible: false, reasons: [provisionalNotice] }
+    : previewEligibility(request, result, layout?.status ?? "pending");
 
   useEffect(() => {
     if (!request) return;
@@ -359,6 +365,9 @@ export function PrintPreviewPage({
         aria-label="Scrollable A4 landscape preview"
         tabIndex={0}
         sx={{
+          "@media print": webRows?.provisional
+            ? { display: "none !important" }
+            : undefined,
           overflow: "auto",
           minWidth: 0,
           height: "min(68vh, 54rem)",
@@ -373,7 +382,7 @@ export function PrintPreviewPage({
             key={request?.id}
             onValidation={updateValidation}
             record={result.record}
-            entries={result.entries}
+            entries={webRows?.entries ?? result.entries}
             zoom={zoom}
           />
         )}
