@@ -6,7 +6,6 @@ import {
   OtDashboardPage,
   OtDestinationPage,
 } from "./modules/ot/dashboard/ot-dashboard-page.js";
-import { isWebPrintOrigin } from "./modules/ot/print-preview/web-print-output.js";
 import { NewRegisterPage } from "./modules/ot/register/new-register-page.js";
 import { SavedRegistersPage } from "./modules/ot/saved-registers/saved-registers-page.js";
 import { initialSavedRegisterQuery } from "./modules/ot/saved-registers/saved-register-query.js";
@@ -158,13 +157,11 @@ export default function App() {
     }
   }
 
-  const webScreen = isWebPrintOrigin() ? screen : undefined;
-
   if (screen === "ot.register.new") {
     return (
       <div
         key={screen}
-        data-web-screen={webScreen}
+        data-app-screen={screen}
         tabIndex={-1}
         ref={focusScreen}
       >
@@ -190,7 +187,7 @@ export default function App() {
     >
       <div
         key={screen}
-        data-web-screen={webScreen}
+        data-app-screen={screen}
         data-print-preview={screen === "ot.print.preview" || undefined}
         tabIndex={-1}
         ref={focusScreen}

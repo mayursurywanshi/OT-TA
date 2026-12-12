@@ -1,18 +1,28 @@
 @media screen {
-  body.otta-web-edition {
+  body.otta-ui-theme {
     --otta-web-chrome: #0b2545;
     --otta-web-primary: #123c70;
     --otta-web-interactive: #2563eb;
     --otta-web-background: #f1f5f9;
     --otta-web-card: #ffffff;
     --otta-web-text: #1e293b;
+    --otta-web-tricolour: linear-gradient(
+      to top right,
+      #c4e5bd 0%,
+      #e5f3e1 27%,
+      #ffffff 44%,
+      #ffffff 56%,
+      #ffe7ce 73%,
+      #ffca94 100%
+    );
 
     background-color: var(--otta-web-background);
     color: var(--otta-web-text);
   }
 
-  @scope (body.otta-web-edition) to (
+  @scope (body.otta-ui-theme) to (
     .otta-print-document,
+    [data-print-preview]:is(.otta-desktop-ui *),
     :has(> header[aria-labelledby="railway-register-title"])
   ) {
     :scope .application-header,
@@ -23,6 +33,18 @@
 
     :scope .application-main {
       background-color: var(--otta-web-background);
+    }
+
+    :scope
+      .application-main:has(
+        [data-app-screen="home"],
+        [data-app-screen="ot.dashboard"]
+      ),
+    :scope
+      :is([aria-label="Module selection"], [aria-label="OT register actions"])
+      > article,
+    :scope [data-app-screen="home"] [aria-labelledby="application-status"] {
+      background-image: var(--otta-web-tricolour);
     }
 
     :scope .MuiPaper-root {
@@ -140,6 +162,25 @@
       border-color: var(--otta-web-interactive);
     }
 
+    @scope (.application-main, .MuiDialog-paper) to ([data-print-preview]) {
+      :is(.MuiStack-root, .MuiDialogActions-root):has(> .MuiButton-root) {
+        justify-content: center;
+      }
+
+      .MuiStack-root:not(:has(> .MuiButton-root ~ .MuiButton-root))
+        > .MuiButton-root {
+        align-self: center;
+      }
+
+      .MuiButton-root {
+        text-align: center;
+      }
+
+      :is(input, textarea).MuiInputBase-input {
+        text-align: center;
+      }
+    }
+
     @scope (.application-main) to ([data-print-preview]) {
       .MuiOutlinedInput-root {
         border-radius: 10px;
@@ -204,11 +245,46 @@
     }
   }
 
-  .otta-web-edition [aria-label="Module selection"] {
+  .otta-ui-theme
+    :is([aria-label="Module selection"], [aria-label="OT register actions"]) {
     grid-auto-rows: 1fr;
   }
 
-  .otta-web-edition [aria-label="Module selection"] > article {
+  .otta-ui-theme [aria-label="OT register actions"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .otta-ui-theme [aria-label="OT register actions"] .MuiButton-root {
+    align-self: center;
+  }
+
+  .otta-ui-theme [aria-label="Module selection"] > article .MuiButton-root {
+    align-self: center;
+  }
+
+  .otta-ui-theme
+    [data-app-screen="ot.dashboard"]
+    [aria-labelledby="ot-status"] {
+    display: none;
+  }
+
+  @media (min-width: 48rem) {
+    .otta-ui-theme [aria-label="OT register actions"] {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .otta-ui-theme [aria-label="OT register actions"] > article {
+      grid-column: span 2;
+    }
+
+    .otta-ui-theme [aria-label="OT register actions"] > article:last-child {
+      grid-column: 2 / span 2;
+    }
+  }
+
+  .otta-ui-theme
+    :is([aria-label="Module selection"], [aria-label="OT register actions"])
+    > article {
     --otta-card-shadow: 0 2px 8px rgb(11 37 69 / 9%);
     --otta-card-hover-shadow: 0 8px 20px rgb(11 37 69 / 14%);
 
@@ -221,17 +297,22 @@
       border-color 200ms ease;
   }
 
-  .otta-web-edition [aria-label="Module selection"] .MuiSvgIcon-root {
+  .otta-ui-theme [aria-label="Module selection"] .MuiSvgIcon-root {
     color: var(--otta-web-primary);
   }
 
-  .otta-web-edition [aria-label="Module selection"] > article:focus-within {
+  .otta-ui-theme
+    :is([aria-label="Module selection"], [aria-label="OT register actions"])
+    > article:focus-within {
     border-color: var(--otta-web-interactive);
     box-shadow: var(--otta-card-hover-shadow);
   }
 
   @media (hover: hover) and (pointer: fine) {
-    .otta-web-edition [aria-label="Module selection"] > article:hover {
+    .otta-ui-theme [aria-label="Module selection"] > article:hover,
+    .otta-ui-theme
+      [aria-label="OT register actions"]
+      > article.MuiPaper-outlined:hover {
       transform: translateY(-4px);
       border-color: var(--otta-web-interactive);
       box-shadow: var(--otta-card-hover-shadow);
@@ -239,8 +320,13 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .otta-web-edition [aria-label="Module selection"] > article,
-    .otta-web-edition [aria-label="Module selection"] > article:hover {
+    .otta-ui-theme
+      :is([aria-label="Module selection"], [aria-label="OT register actions"])
+      > article,
+    .otta-ui-theme [aria-label="Module selection"] > article:hover,
+    .otta-ui-theme
+      [aria-label="OT register actions"]
+      > article.MuiPaper-outlined:hover {
       transform: none;
       transition: none;
     }
@@ -266,22 +352,22 @@
     }
   }
 
-  @scope (body.otta-web-edition:not(:has(
-    [data-web-screen="ot.print.preview"],
-    [data-web-screen="ot.print.documents"]
+  @scope (body.otta-ui-theme:not(:has(
+    [data-app-screen="ot.print.preview"],
+    [data-app-screen="ot.print.documents"]
   ))) {
     @media (prefers-reduced-motion: no-preference) {
       :scope
         .application-main
         > .MuiContainer-root
         > :is(
-          [data-web-screen="home"],
-          [data-web-screen="ot.dashboard"],
-          [data-web-screen="ot.register.saved"],
-          [data-web-screen="diagnostics"]
+          [data-app-screen="home"],
+          [data-app-screen="ot.dashboard"],
+          [data-app-screen="ot.register.saved"],
+          [data-app-screen="diagnostics"]
         ),
       :scope
-        [data-web-screen="ot.register.new"]
+        [data-app-screen="ot.register.new"]
         .application-main
         > .MuiContainer-root {
         animation: otta-web-page-enter 200ms ease-out;

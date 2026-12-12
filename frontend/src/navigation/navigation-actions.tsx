@@ -14,18 +14,18 @@ export function NavigationActions({
       <Button
         variant="outlined"
         color="inherit"
-        onClick={back}
-        disabled={disabled}
-      >
-        Back
-      </Button>
-      <Button
-        variant="outlined"
-        color="inherit"
         onClick={home}
         disabled={disabled}
       >
         Home
+      </Button>
+      <Button
+        variant="outlined"
+        color="inherit"
+        onClick={back}
+        disabled={disabled}
+      >
+        Back
       </Button>
     </Stack>
   );
