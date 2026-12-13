@@ -33,7 +33,11 @@ import {
   type RestAssociationIssue,
 } from "./rest-fields.js";
 import { calculateJourneySigning } from "./signing.js";
-import { calculateSpecialDuty, type SpecialDutyInput } from "./special-duty.js";
+import {
+  calculatedMaintenanceEnd,
+  calculateSpecialDuty,
+  type SpecialDutyInput,
+} from "./special-duty.js";
 
 type PhysicalRow = NonNullable<DailyAllocationInput["existingRows"]>[number];
 type RegisterPeriod = DailyAllocationInput["registerPeriod"];
@@ -198,6 +202,7 @@ function prepare(
     }
     const signing = calculateJourneySigning({
       ...timing,
+      scheduledDepartureAt: entry.timings.scheduledDepartureAt,
       manualSignOnAt: entry.overrides.signOnAt,
       manualSignOffAt: entry.overrides.signOffAt,
     });
@@ -253,6 +258,7 @@ function calculateEntry(
     trainNumber: entry.train.number,
     fromStation: entry.train.from,
     toStation: entry.train.to,
+    actualDepartureAt: entry.timings.actualDepartureAt,
     scheduledArrivalAt: entry.timings.scheduledArrivalAt,
     actualArrivalAt: entry.timings.actualArrivalAt,
     existingRows: existing,
@@ -279,15 +285,8 @@ function contribution(
       to: nextMidnight(from),
     };
   }
-  let signing: DutyDurationInput | null = item.coverage ?? item.signing;
-  if ("signing" in result) {
-    signing = result.signing;
-    if (item.entry.type === "MAINTENANCE")
-      signing = {
-        ...signing,
-        effectiveSignOffAt: result.signing.calculatedSignOffAt,
-      };
-  }
+  const signing =
+    "signing" in result ? result.signing : (item.coverage ?? item.signing);
   if (!signing?.effectiveSignOnAt || !signing.effectiveSignOffAt) return null;
   return {
     kind: "interval",
@@ -297,6 +296,26 @@ function contribution(
   };
 }
 
+function dutyStart(entry: DutyEntry) {
+  return (
+    (entry.type === "MAINTENANCE"
+      ? entry.overrides.signOnAt
+      : entry.timings.actualDepartureAt) ?? `${entry.dutyDate}T00:00`
+  );
+}
+
+function maintenanceHandoff(entry: RegisterDutySnapshot) {
+  const { signOnAt, signOffAt } = entry.overrides;
+  if (entry.type !== "MAINTENANCE" || !isCivilDateTime(signOnAt)) return null;
+  try {
+    const end = signOffAt ?? calculatedMaintenanceEnd(signOnAt);
+    return isCivilDateTime(end) && end > signOnAt ? end : null;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return null;
+  }
+}
+
 // Timings identify candidates. A calculated overlap alone cannot confirm duty.
 export function previousTrainForDuty(
   entries: readonly DutyEntry[],
@@ -304,18 +323,10 @@ export function previousTrainForDuty(
 ) {
   if (!isCivilDateTime(departure)) return;
   return entries
-    .filter((entry) => {
-      const start =
-        entry.timings.actualDepartureAt ?? `${entry.dutyDate}T00:00`;
-      return start < departure;
-    })
+    .filter((entry) => dutyStart(entry) < departure)
     .sort(
       (left, right) =>
-        (
-          right.timings.actualDepartureAt ?? `${right.dutyDate}T00:00`
-        ).localeCompare(
-          left.timings.actualDepartureAt ?? `${left.dutyDate}T00:00`,
-        ) ||
+        dutyStart(right).localeCompare(dutyStart(left)) ||
         right.order - left.order ||
         right.id - left.id,
     )[0];
@@ -326,6 +337,7 @@ function inferredSignOff(entry: DutyEntry) {
   if (!timing.ok) return null;
   const signing = calculateJourneySigning({
     ...timing,
+    scheduledDepartureAt: entry.timings.scheduledDepartureAt,
     manualSignOnAt: entry.overrides.signOnAt,
     manualSignOffAt: entry.overrides.signOffAt,
   });
@@ -379,6 +391,28 @@ export function continuousDutyCandidate(
 ) {
   if (manualSignOn || !isCivilDateTime(departure)) return;
   const previous = previousTrainForDuty(entries, departure);
+  if (previous?.type === "MAINTENANCE") {
+    const gap = signedCivilMinutes(departure, maintenanceHandoff(previous));
+    if (
+      gap !== null &&
+      gap >= 0 &&
+      gap < 60 &&
+      !previous.continuousComplete &&
+      (!previous.continuousDutyId ||
+        !entries.some(
+          (entry) =>
+            entry.id !== previous.id &&
+            entry.continuousDutyId === previous.continuousDutyId,
+        ))
+    )
+      return {
+        kind: "confirm" as const,
+        previous,
+        previousJourneys: [previous],
+      };
+    return;
+  }
+
   if (
     !previous ||
     previous.type !== "TRAIN_DUTY" ||
@@ -603,7 +637,10 @@ export function calculateRegister(
       .map((entry) => prepare(entry, register, [], issues))
       .filter((item): item is Prepared => item !== null);
     const departure = (item: Prepared) =>
-      item.timing?.recordedDepartureAt ?? `${item.entry.dutyDate}T23:59`;
+      (item.entry.type === "MAINTENANCE"
+        ? item.entry.overrides.signOnAt
+        : item.entry.timings.actualDepartureAt) ??
+      `${item.entry.dutyDate}T23:59`;
     items.sort(
       (a, b) =>
         departure(a).localeCompare(departure(b)) ||
@@ -611,7 +648,9 @@ export function calculateRegister(
         a.entry.id - b.entry.id,
     );
     function handoff(previous: Prepared, following: Prepared) {
-      const nextDeparture = following.timing?.recordedDepartureAt;
+      if (previous.entry.type === "MAINTENANCE")
+        return maintenanceHandoff(previous.entry);
+      const nextDeparture = following.entry.timings.actualDepartureAt;
       const previousArrival = previous.entry.timings.actualArrivalAt;
       if (!nextDeparture || !previousArrival) return nextDeparture;
       const day = nextDeparture.slice(0, 10);
@@ -620,6 +659,7 @@ export function calculateRegister(
         : nextDeparture;
     }
     const last = items.at(-1);
+    const startsWithMaintenance = items[0]?.entry.type === "MAINTENANCE";
     const end =
       last &&
       (last.entry.continuousComplete === true ||
@@ -635,20 +675,36 @@ export function calculateRegister(
     for (const [index, item] of items.entries()) {
       const next = items[index + 1];
       const arrival = item.entry.timings.actualArrivalAt;
-      const nextDeparture = next?.timing?.recordedDepartureAt;
+      const nextDeparture = next?.entry.timings.actualDepartureAt;
+      if (item.entry.type === "MAINTENANCE") {
+        const end = maintenanceHandoff(item.entry);
+        if (
+          index !== 0 ||
+          item.entry.continuousComplete ||
+          (next && (!end || !nextDeparture || nextDeparture < end))
+        )
+          issues.push({
+            stage: "allocation",
+            entryId: item.entry.id,
+            detail: { code: "INVALID_CONTINUOUS_DUTY" },
+          });
+        continue;
+      }
       if (
         !item.signing ||
+        (startsWithMaintenance && item.entry.overrides.signOnAt !== null) ||
         (index === 0 &&
           item.signing.effectiveSignOnAt &&
-          item.timing?.recordedDepartureAt &&
-          item.signing.effectiveSignOnAt > item.timing.recordedDepartureAt) ||
+          item.entry.timings.actualDepartureAt &&
+          item.signing.effectiveSignOnAt >
+            item.entry.timings.actualDepartureAt) ||
         (item.entry.continuousComplete && (item !== last || !end)) ||
         (next &&
-          (!item.timing?.recordedDepartureAt ||
+          (!item.entry.timings.actualDepartureAt ||
             !nextDeparture ||
             (arrival !== null && arrival > nextDeparture))) ||
         (end &&
-          (!item.timing?.recordedDepartureAt ||
+          (!item.entry.timings.actualDepartureAt ||
             (item === last && (!arrival || end < arrival))))
       ) {
         issues.push({
@@ -667,7 +723,7 @@ export function calculateRegister(
         (next && handoff(item, next)) ??
         end ??
         arrival ??
-        item.timing?.recordedDepartureAt;
+        item.entry.timings.actualDepartureAt;
       windows.set(item.entry.id, {
         on: index === 0,
         off: item === last && !!end,
@@ -719,12 +775,12 @@ export function calculateRegister(
     const { entry, timing } = item;
     if (
       entry.train.number &&
-      timing?.recordedDepartureAt &&
-      timing.recordedArrivalAt
+      entry.timings.actualDepartureAt &&
+      timing?.recordedArrivalAt
     ) {
       const key = JSON.stringify([
         entry.train.number,
-        timing.recordedDepartureAt,
+        entry.timings.actualDepartureAt,
         timing.recordedArrivalAt,
       ]);
       if (journeyKeys.has(key))
@@ -908,7 +964,8 @@ export function calculateRegister(
   const entryMap = new Map(entries.map((entry) => [entry.id, entry]));
   const groupedRows = new Map<string, number[]>();
   for (const [index, row] of calculatedRows.entries()) {
-    const id = entryMap.get(row.dutyEntryId)?.continuousDutyId;
+    const entry = entryMap.get(row.dutyEntryId);
+    const id = entry?.type === "TRAIN_DUTY" ? entry.continuousDutyId : null;
     if (!id) continue;
     const key = `${id}:${row.date}`;
     const existing = groupedRows.get(key);

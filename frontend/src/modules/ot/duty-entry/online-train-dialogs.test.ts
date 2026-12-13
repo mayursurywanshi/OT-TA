@@ -198,6 +198,7 @@ it("previews the recorded arrival tolerance and Late Memo without saving", () =>
   const draft = {
     ...makeDraft(date),
     trainNumber: "00123",
+    scheduledDepartureAt: date + "T08:00",
     actualDepartureAt: date + "T08:00",
     scheduledArrivalAt: date + "T12:00",
     actualArrivalAt: date + "T12:15",
@@ -225,6 +226,7 @@ it("previews overnight allocation and an explicit zero checkpoint in row order",
   const draft = {
     ...makeDraft(date),
     trainNumber: "00123",
+    scheduledDepartureAt: date + "T22:00",
     actualDepartureAt: date + "T22:00",
     actualArrivalAt: "2026-12-08T06:00",
   };
@@ -303,7 +305,7 @@ it.each([
     ).toBe(count);
     if (count === 2) {
       expect(markup).toContain("12715 · In Route");
-      expect(markup).toContain("41:04");
+      expect(markup).toContain("41:11");
       expect(markup.match(/Late Memo/g)).toHaveLength(1);
       expect(markup).not.toContain("Scheduled: 21:45");
       expect(markup.indexOf('value="21:45"')).toBeGreaterThan(

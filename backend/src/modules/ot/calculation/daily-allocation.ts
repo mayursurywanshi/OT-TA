@@ -46,6 +46,7 @@ export interface DailyAllocationInput extends DutyDurationInput {
   readonly trainNumber: string | null;
   readonly fromStation: Readonly<StationDetails>;
   readonly toStation: Readonly<StationDetails>;
+  readonly actualDepartureAt?: CivilDateTime | null;
   readonly recordedDepartureAt: CivilDateTime | null;
   readonly recordedArrivalAt: CivilDateTime | null;
   readonly scheduledArrivalAt?: CivilDateTime | null;
@@ -131,7 +132,10 @@ export type DailyAllocationResult =
       readonly ok: false;
       readonly code: "INVALID_JOURNEY_TIMESTAMP";
       readonly field:
-        "recordedDepartureAt" | "recordedArrivalAt" | "actualArrivalAt";
+        | "recordedDepartureAt"
+        | "recordedArrivalAt"
+        | "actualArrivalAt"
+        | "actualDepartureAt";
     };
 
 function isId(id: number): boolean {
@@ -245,11 +249,12 @@ export function allocateDailyDuty(
   if (!isId(id) || !isCivilDate(from) || !isCivilDate(to) || from > to)
     return { ok: false, code: "INVALID_REGISTER_PERIOD" };
   for (const field of [
+    "actualDepartureAt",
     "recordedDepartureAt",
     "recordedArrivalAt",
     "actualArrivalAt",
   ] as const) {
-    if (input[field] !== null && !isCivilDateTime(input[field]))
+    if (input[field] != null && !isCivilDateTime(input[field]))
       return { ok: false, code: "INVALID_JOURNEY_TIMESTAMP", field };
   }
 
@@ -259,7 +264,9 @@ export function allocateDailyDuty(
     ...allocations.keys(),
     ...(input.includeDates ?? []),
   ]);
-  const departureDate = dateOf(input.recordedDepartureAt);
+  const departureDate = dateOf(
+    input.actualDepartureAt ?? input.recordedDepartureAt,
+  );
   const arrivalDate = dateOf(input.recordedArrivalAt);
   const actualArrivalDate = dateOf(input.actualArrivalAt);
   const signOnDate = dateOf(input.effectiveSignOnAt);

@@ -38,6 +38,7 @@ const sourceFields = [
   "actualArrivalAt",
 ] as const;
 export const arrivalToleranceMinutes = 15;
+export const departureToleranceMinutes = 10;
 
 export function calculateJourneyTimings(
   input: JourneyTimingInput,
@@ -72,7 +73,7 @@ export function calculateJourneyTimings(
     actualArrivalAt,
     scheduledArrivalAt,
   );
-  const lateMemo: LateMemo =
+  const arrivalMemo: LateMemo =
     arrivalDelayMinutes === null
       ? { state: "unknown", date: null }
       : arrivalDelayMinutes > arrivalToleranceMinutes &&
@@ -80,9 +81,22 @@ export function calculateJourneyTimings(
         ? { state: "required", date: actualArrivalAt.slice(0, 10) }
         : { state: "not-required", date: null };
 
-  const recordedDepartureAt = actualDepartureAt;
+  const lateMemo: LateMemo =
+    arrivalMemo.state === "required"
+      ? arrivalMemo
+      : actualDepartureAt !== null &&
+          departureDelayMinutes !== null &&
+          departureDelayMinutes > departureToleranceMinutes
+        ? { state: "required", date: actualDepartureAt.slice(0, 10) }
+        : arrivalMemo;
+  const recordedDepartureAt =
+    departureDelayMinutes !== null &&
+    departureDelayMinutes >= 0 &&
+    departureDelayMinutes <= departureToleranceMinutes
+      ? scheduledDepartureAt
+      : actualDepartureAt;
   const recordedArrivalAt =
-    actualArrivalAt !== null && lateMemo.state === "not-required"
+    actualArrivalAt !== null && arrivalMemo.state === "not-required"
       ? scheduledArrivalAt
       : actualArrivalAt;
 

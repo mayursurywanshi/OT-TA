@@ -459,6 +459,7 @@ it.each(["REST", "IPC"] as const)(
       const overnightRegister = registers.create({ periodFrom: date });
       const overnight = dailyDefaults(date);
       overnight.number = "00042";
+      overnight.onlineDetails = { scheduledDepartureAt: date + "T22:00" };
       overnight.clocks.actualDepartureAt = "22:00";
       overnight.clocks.actualArrivalAt = "06:00";
       overnight.dates.actualArrivalAt = "2026-12-22";
@@ -646,6 +647,7 @@ it.each(["REST", "IPC"] as const)(
       async function add(start: string, end: string) {
         const input = dailyDefaults(date);
         input.number = "00042";
+        input.onlineDetails = { scheduledDepartureAt: date + "T" + start };
         input.clocks.actualDepartureAt = start;
         input.clocks.actualArrivalAt = end;
         input.dates.actualArrivalAt = date;
@@ -764,6 +766,7 @@ it.each(["REST", "IPC"] as const)(
       const register = createRegisterService(db).create({ periodFrom: date });
       const input = dailyDefaults(date);
       input.number = "00042";
+      input.onlineDetails = { scheduledDepartureAt: date + "T22:00" };
       input.clocks.actualDepartureAt = "22:00";
       input.clocks.actualArrivalAt = "06:00";
       input.dates.actualArrivalAt = "2026-12-22";
@@ -1013,6 +1016,7 @@ it.each(["REST", "IPC"] as const)(
         dutyType: "TRAIN_DUTY" as const,
         dutyDate: date,
         trainNumber: "00042",
+        scheduledDepartureAt: date + "T08:00",
         actualDepartureAt: date + "T08:00",
         actualArrivalAt: date + "T12:00",
       };
@@ -1027,6 +1031,7 @@ it.each(["REST", "IPC"] as const)(
       const outside = await dutyApi.create(register.id, {
         ...payload,
         dutyDate: "2027-01-02",
+        scheduledDepartureAt: "2027-01-02T22:00",
         actualDepartureAt: "2027-01-02T22:00",
         actualArrivalAt: "2027-01-03T06:00",
       });
@@ -1179,6 +1184,7 @@ it.each(["REST", "IPC"] as const)(
         dutyType: "TRAIN_DUTY",
         dutyDate: date,
         trainNumber: "00042",
+        scheduledDepartureAt: date + "T22:00",
         actualDepartureAt: date + "T22:00",
         scheduledArrivalAt: "2026-12-22T06:00",
         actualArrivalAt: "2026-12-22T06:16",

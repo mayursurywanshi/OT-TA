@@ -342,7 +342,7 @@ describe("duty API", () => {
     expect(updated.timings.arrivalDelayMinutes).toBe(30);
     expect(updated.rows[0]).toMatchObject({
       runningMinutes: null,
-      calculatedDutyMinutes: 85,
+      calculatedDutyMinutes: 90,
       lateMemo: false,
     });
     expect(updated.rows[1].overrides.dutyMinutes).toBe(1500);

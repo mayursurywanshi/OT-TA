@@ -9,7 +9,7 @@ import {
   TableRow,
   Typography,
 } from "@mui/material";
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 import { colors } from "../../../styles/colors.js";
 import {
   formatCivilDate,
@@ -43,6 +43,31 @@ const screenWidths = [
 ];
 const screenWidth = screenWidths.reduce((total, width) => total + width, 0);
 
+// Span only the annotation, keeping every physical cell and border intact.
+export function unusedSpecialDutySpan(
+  cells: readonly ReactNode[],
+  widths: readonly number[],
+) {
+  let best = { start: 1, width: 0 };
+  let current = best;
+  for (let column = 1; column <= 7; column++) {
+    if (
+      cells[column] == null ||
+      cells[column] === false ||
+      cells[column] === ""
+    ) {
+      current = {
+        start: current.width ? current.start : column,
+        width: current.width + widths[column]!,
+      };
+      if (current.width > best.width) best = current;
+    } else {
+      current = { start: column + 1, width: 0 };
+    }
+  }
+  return best.width >= widths[1]! ? best : undefined;
+}
+
 function screenDutyCells(
   entry: Entry,
   row: Entry["rows"][number],
@@ -54,6 +79,50 @@ function screenDutyCells(
     return values.map((value, column) => (
       <TableCell key={headings[column + 1]}>{value}</TableCell>
     ));
+
+  if (displayedDutyType(entry, row) !== "IN_ROUTE") {
+    const span = unusedSpecialDutySpan([null, ...values], screenWidths);
+    if (span)
+      return values.map((value, column) => (
+        <TableCell key={headings[column + 1]}>
+          {value}
+          {column + 1 === span.start && (
+            <Box
+              component="span"
+              sx={{ display: "block", position: "relative" }}
+            >
+              <Box
+                component="span"
+                data-special-duty-label
+                sx={{
+                  position: "absolute",
+                  insetInlineStart: "-10px",
+                  insetBlockStart: "50%",
+                  transform: "translateY(-50%)",
+                  width: span.width,
+                  px: 1,
+                  display: "grid",
+                  gridTemplateColumns:
+                    "minmax(0, 1fr) max-content minmax(0, 1fr)",
+                  gap: 1,
+                  alignItems: "center",
+                  fontWeight: 700,
+                  whiteSpace: "nowrap",
+                  pointerEvents: "none",
+                  "&::before, &::after": {
+                    content: '""',
+                    borderTop: "1px solid",
+                    borderColor: colors.controlBorder,
+                  },
+                }}
+              >
+                {label}
+              </Box>
+            </Box>
+          )}
+        </TableCell>
+      ));
+  }
 
   const applicable = values
     .slice(1, 7)
@@ -242,7 +311,7 @@ export function rowValues(
       timing(value, null, label, "", row.dutyDate, journey, paper),
     );
   const specialTime = (value: string | null | undefined) =>
-    first && value?.slice(0, 10) === row.dutyDate
+    value?.slice(0, 10) === row.dutyDate
       ? timing(
           value ?? null,
           null,

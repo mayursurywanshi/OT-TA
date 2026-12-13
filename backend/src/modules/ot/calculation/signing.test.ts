@@ -10,7 +10,7 @@ const noOverrides = { manualSignOnAt: null, manualSignOffAt: null };
 const stamp = (clock: string) => `2026-12-01T${clock}`;
 const base = {
   ...noOverrides,
-  recordedDepartureAt: stamp("08:00"),
+  scheduledDepartureAt: stamp("08:00"),
   recordedArrivalAt: stamp("12:00"),
 };
 const manualOn = stamp("07:30");
@@ -39,11 +39,11 @@ describe("train journey signing", () => {
     ],
   ])(
     "derives and resolves defaults from %s and %s",
-    (recordedDepartureAt, recordedArrivalAt, on, off) => {
+    (scheduledDepartureAt, recordedArrivalAt, on, off) => {
       expect(
         calculateJourneySigning({
           ...noOverrides,
-          recordedDepartureAt,
+          scheduledDepartureAt,
           recordedArrivalAt,
         }),
       ).toEqual({
@@ -87,7 +87,7 @@ describe("train journey signing", () => {
     ] as const) {
       expect(
         calculateJourneySigning({
-          recordedDepartureAt: null,
+          scheduledDepartureAt: null,
           recordedArrivalAt: null,
           manualSignOnAt,
           manualSignOffAt,
@@ -105,7 +105,7 @@ describe("train journey signing", () => {
     expect(
       calculateJourneySigning({
         ...base,
-        recordedDepartureAt: null,
+        scheduledDepartureAt: null,
         manualSignOnAt: manualOn,
       }),
     ).toMatchObject({
@@ -132,7 +132,7 @@ describe("train journey signing", () => {
   });
 
   it.each([
-    ["recordedDepartureAt", "0000-01-01T12:00"],
+    ["scheduledDepartureAt", "0000-01-01T12:00"],
     ["recordedArrivalAt", "2027-02-29T12:00"],
     ["manualSignOnAt", "2026-12-01T24:00"],
     ["manualSignOffAt", "2026-12-01T12:00Z"],
@@ -145,14 +145,14 @@ describe("train journey signing", () => {
   });
 
   it.each([
-    ["recordedDepartureAt", "0001-01-01T00:59"],
+    ["scheduledDepartureAt", "0001-01-01T00:59"],
     ["recordedArrivalAt", "9999-12-31T23:00"],
   ])(
     "reports calendar overflow in %s even if a manual override is present",
     (field, value) => {
       expect(
         calculateJourneySigning({
-          recordedDepartureAt: null,
+          scheduledDepartureAt: null,
           recordedArrivalAt: null,
           manualSignOnAt: manualOn,
           manualSignOffAt: manualOff,
@@ -166,7 +166,7 @@ describe("train journey signing", () => {
     expect(
       calculateJourneySigning({
         ...noOverrides,
-        recordedDepartureAt: "0001-01-01T01:00",
+        scheduledDepartureAt: "0001-01-01T01:00",
         recordedArrivalAt: "9999-12-31T22:59",
       }),
     ).toMatchObject({
@@ -201,7 +201,11 @@ describe("train journey signing", () => {
       });
       if (!timings.ok) throw new Error(timings.code);
       expect(
-        calculateJourneySigning({ ...timings, ...noOverrides }),
+        calculateJourneySigning({
+          ...timings,
+          scheduledDepartureAt: stamp("08:00"),
+          ...noOverrides,
+        }),
       ).toMatchObject({
         ok: true,
         effectiveSignOnAt: stamp("07:00"),
@@ -214,7 +218,7 @@ describe("train journey signing", () => {
     const moduleUrl = new URL("./signing.ts", import.meta.url).href;
     const input = {
       ...noOverrides,
-      recordedDepartureAt: "2026-03-08T01:05",
+      scheduledDepartureAt: "2026-03-08T01:05",
       recordedArrivalAt: "2026-03-08T01:30",
     };
     const code = `

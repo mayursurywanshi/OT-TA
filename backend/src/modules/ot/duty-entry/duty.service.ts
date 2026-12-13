@@ -117,7 +117,10 @@ function validate(
   period: { from: string; to: string },
 ) {
   if (
-    (header.continuousDutyId && header.dutyType !== "TRAIN_DUTY") ||
+    (header.continuousDutyId &&
+      header.dutyType !== "TRAIN_DUTY" &&
+      (header.dutyType !== "MAINTENANCE" ||
+        header.continuousComplete !== false)) ||
     (header.continuousComplete && !header.continuousDutyId)
   )
     throw new RegisterError("DUTY_TYPE_FIELDS");

@@ -44,24 +44,31 @@ describe("journey timings", () => {
   );
 
   it.each([
-    ["07:55", -5],
-    ["08:00", 0],
-    ["08:01", 1],
-    ["08:15", 15],
-    ["09:00", 60],
-  ])("records departure %s without tolerance", (actual, delay) => {
-    expect(
-      calculateJourneyTimings({
-        ...empty,
-        scheduledDepartureAt: stamp("08:00"),
-        actualDepartureAt: stamp(actual),
-      }),
-    ).toMatchObject({
-      ok: true,
-      recordedDepartureAt: stamp(actual),
-      departureDelayMinutes: delay,
-    });
-  });
+    ["07:55", -5, "07:55", false],
+    ["08:00", 0, "08:00", false],
+    ["08:09", 9, "08:00", false],
+    ["08:10", 10, "08:00", false],
+    ["08:11", 11, "08:11", true],
+  ])(
+    "records departure %s at the ten-minute boundary",
+    (actual, delay, recorded, memo) => {
+      expect(
+        calculateJourneyTimings({
+          ...empty,
+          scheduledDepartureAt: stamp("08:00"),
+          actualDepartureAt: stamp(actual),
+          scheduledArrivalAt: stamp("12:00"),
+          actualArrivalAt: stamp("12:15"),
+        }),
+      ).toMatchObject({
+        ok: true,
+        recordedDepartureAt: stamp(recorded),
+        departureDelayMinutes: delay,
+        recordedArrivalAt: stamp("12:00"),
+        lateMemo: { state: memo ? "required" : "not-required" },
+      });
+    },
+  );
 
   it.each([false, true])(
     "handles all missing combinations with actual sources present = %s",
@@ -77,7 +84,9 @@ describe("journey timings", () => {
             });
             expect(result).toEqual({
               ok: true,
-              recordedDepartureAt: departureActual ? stamp("08:05") : null,
+              recordedDepartureAt: departureActual
+                ? stamp(departureScheduled ? "08:00" : "08:05")
+                : null,
               departureDelayMinutes:
                 departureScheduled && departureActual ? 5 : null,
               recordedArrivalAt: hasActual
@@ -193,7 +202,7 @@ describe("journey timings", () => {
     `;
     const expected = {
       ok: true,
-      recordedDepartureAt: input.actualDepartureAt,
+      recordedDepartureAt: input.scheduledDepartureAt,
       recordedArrivalAt: input.actualArrivalAt,
       departureDelayMinutes: 5,
       arrivalDelayMinutes: 16,
@@ -210,5 +219,34 @@ describe("journey timings", () => {
       );
       expect(JSON.parse(output)).toEqual(expected);
     }
+  });
+});
+
+it("retains the previous evening's schedule within ten minutes across midnight", () => {
+  expect(
+    calculateJourneyTimings({
+      scheduledDepartureAt: "2026-11-29T23:55",
+      actualDepartureAt: "2026-11-30T00:05",
+      scheduledArrivalAt: "2026-11-30T08:00",
+      actualArrivalAt: "2026-11-30T08:15",
+    }),
+  ).toMatchObject({
+    recordedDepartureAt: "2026-11-29T23:55",
+    recordedArrivalAt: "2026-11-30T08:00",
+    lateMemo: { state: "not-required" },
+  });
+});
+
+it("keeps a single arrival-row memo when both events are late", () => {
+  expect(
+    calculateJourneyTimings({
+      scheduledDepartureAt: "2026-11-29T23:40",
+      actualDepartureAt: "2026-11-29T23:51",
+      scheduledArrivalAt: "2026-11-30T08:00",
+      actualArrivalAt: "2026-11-30T08:16",
+    }),
+  ).toMatchObject({
+    recordedDepartureAt: "2026-11-29T23:51",
+    lateMemo: { state: "required", date: "2026-11-30" },
   });
 });

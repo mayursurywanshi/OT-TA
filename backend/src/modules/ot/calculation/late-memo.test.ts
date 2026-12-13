@@ -183,6 +183,7 @@ describe("Late Memo row allocation", () => {
     const journey = calculateJourneyTimings(timings);
     if (!journey.ok) throw new Error(journey.code);
     const signing = calculateJourneySigning({
+      scheduledDepartureAt: timings.scheduledDepartureAt,
       ...journey,
       manualSignOnAt: null,
       manualSignOffAt: null,

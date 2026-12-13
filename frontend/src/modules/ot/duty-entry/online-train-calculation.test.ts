@@ -1,3 +1,4 @@
+import { continuousDutyCandidate } from "../../../../../backend/src/modules/ot/calculation/calculate-register.js";
 import { createDutyRepository } from "../../../../../backend/src/modules/ot/duty-entry/duty.repository.js";
 import { RegisterPaperPreview } from "../print-preview/register-paper-preview.js";
 import { createElement, Fragment } from "react";
@@ -151,14 +152,14 @@ const expected = (entry: Entry) => {
       Object.entries(entered).filter(([key]) => key.endsWith("At")),
     ),
     recordedArrivalAt: next + "T21:45",
-    calculatedSignOnAt: date + "T08:37",
+    calculatedSignOnAt: date + "T08:30",
     calculatedSignOffAt: next + "T22:45",
   });
   expect(entry.rows.map((r) => [r.dutyDate, r.calculatedDutyMinutes])).toEqual([
-    [date, 923],
+    [date, 930],
     [next, 1365],
   ]);
-  expect(entry.calculation?.closingProgressiveMinutes).toBe(2288);
+  expect(entry.calculation?.closingProgressiveMinutes).toBe(2295);
   expect(entry.rows.some((r) => r.lateMemoState === "required")).toBe(false);
 };
 it.each([
@@ -439,6 +440,7 @@ it("uses the same continuous-duty totals in the register and the printable table
       dutyDate: date,
       trainNumber: "11430",
       continuousDutyId: group,
+      scheduledDepartureAt: date + "T15:07",
       actualDepartureAt: date + "T15:07",
       actualArrivalAt: date + "T18:00",
     });
@@ -448,6 +450,7 @@ it("uses the same continuous-duty totals in the register and the printable table
       trainNumber: "17629",
       continuousDutyId: group,
       continuousComplete: true,
+      scheduledDepartureAt: next + "T06:00",
       actualDepartureAt: next + "T06:00",
       actualArrivalAt: next + "T10:20",
     });
@@ -496,24 +499,28 @@ it("repairs the confirmed saved duty and renders the same totals and arrival row
       {
         trainNumber: "17630",
         dutyDate: "2026-12-01",
+        scheduledDepartureAt: "2026-12-01T15:50",
         actualDepartureAt: "2026-12-01T15:50",
         actualArrivalAt: "2026-12-02T04:35",
       },
       {
         trainNumber: "11429",
         dutyDate: "2026-12-02",
+        scheduledDepartureAt: "2026-12-02T06:46",
         actualDepartureAt: "2026-12-02T06:46",
         fromStationCode: "HDP",
       },
       {
         trainNumber: "11430",
         dutyDate: "2026-12-02",
+        scheduledDepartureAt: "2026-12-02T15:07",
         actualDepartureAt: "2026-12-02T15:07",
         actualArrivalAt: "2026-12-02T18:25",
       },
       {
         trainNumber: "17629",
         dutyDate: "2026-12-02",
+        scheduledDepartureAt: "2026-12-02T22:19",
         actualDepartureAt: "2026-12-02T22:19",
       },
     ];
@@ -540,6 +547,7 @@ it("repairs the confirmed saved duty and renders the same totals and arrival row
         }),
         ...(index === 3 && {
           fill: {
+            scheduledDepartureAt: "2026-12-02T22:19",
             actualDepartureAt: "2026-12-02T22:19",
             actualArrivalAt: "2026-12-03T09:53",
             scheduledArrivalAt: "2026-12-03T10:20",
@@ -629,6 +637,7 @@ it("saves an unsaved fourth journey and recalculates the three preceding indepen
       dutyType: "TRAIN_DUTY",
       dutyDate: firstDay,
       trainNumber: "17630",
+      scheduledDepartureAt: firstDay + "T15:50",
       actualDepartureAt: firstDay + "T15:50",
       actualArrivalAt: secondDay + "T04:35",
     });
@@ -636,6 +645,7 @@ it("saves an unsaved fourth journey and recalculates the three preceding indepen
       dutyType: "TRAIN_DUTY",
       dutyDate: secondDay,
       trainNumber: "11429",
+      scheduledDepartureAt: secondDay + "T06:46",
       actualDepartureAt: secondDay + "T06:46",
       scheduledArrivalAt: secondDay + "T13:00",
       fromStationCode: "HDP",
@@ -645,6 +655,7 @@ it("saves an unsaved fourth journey and recalculates the three preceding indepen
       dutyType: "TRAIN_DUTY",
       dutyDate: secondDay,
       trainNumber: "11430",
+      scheduledDepartureAt: secondDay + "T15:07",
       actualDepartureAt: secondDay + "T15:07",
       actualArrivalAt: secondDay + "T21:10",
     });
@@ -652,6 +663,7 @@ it("saves an unsaved fourth journey and recalculates the three preceding indepen
       dutyType: "TRAIN_DUTY" as const,
       dutyDate: secondDay,
       trainNumber: "17629",
+      scheduledDepartureAt: secondDay + "T22:19",
       actualDepartureAt: secondDay + "T22:19",
       scheduledArrivalAt: thirdDay + "T10:20",
       actualArrivalAt: thirdDay + "T09:53",
@@ -739,4 +751,151 @@ it("saves an unsaved fourth journey and recalculates the three preceding indepen
   } finally {
     db.close();
   }
+});
+
+it("saves a new overnight train as a continuation of saved Maintenance Duty", () => {
+  const db = initializeDatabase(":memory:");
+  try {
+    const register = createRegisterService(db).create({
+      periodFrom: "2026-11-28",
+    });
+    const service = createDutyService(db);
+    const maintenance = service.create(register.id, {
+      dutyType: "MAINTENANCE",
+      dutyDate: "2026-11-29",
+      manualSignOnAt: "2026-11-29T10:00",
+      manualSignOffAt: "2026-11-29T18:00",
+    });
+    const train = {
+      dutyType: "TRAIN_DUTY" as const,
+      dutyDate: "2026-11-29",
+      trainNumber: "17614",
+      scheduledDepartureAt: "2026-11-29T18:20",
+      actualDepartureAt: "2026-11-29T18:26",
+      scheduledArrivalAt: "2026-11-30T08:35",
+      actualArrivalAt: "2026-11-30T08:54",
+    };
+    expect(() => service.create(register.id, train)).toThrowError(
+      expect.objectContaining({
+        issues: expect.arrayContaining([
+          expect.objectContaining({
+            detail: expect.objectContaining({
+              code: "OVERLAPPING_DUTY_INTERVAL",
+            }),
+          }),
+        ]),
+      }),
+    );
+    expect(service.list(register.id, {}).items).toHaveLength(1);
+    expect(
+      continuousDutyCandidate(
+        service.list(register.id, {}).items,
+        train.actualDepartureAt,
+        null,
+      )?.kind,
+    ).toBe("confirm");
+    const confirmation = {
+      continuousDutyId: "previous" as const,
+      continuousComplete: null,
+      confirmContinuousEntryIds: [maintenance.id],
+    };
+    // A physical overlap or a manually confirmed train boundary prevents linking.
+    for (const change of [
+      { actualDepartureAt: "2026-11-29T17:59" },
+      { manualSignOnAt: "2026-11-29T17:26" },
+    ]) {
+      expect(() =>
+        service.create(register.id, { ...train, ...change, ...confirmation }),
+      ).toThrow();
+      expect(service.list(register.id, {}).items).toEqual([maintenance]);
+    }
+    const saved = service.create(register.id, {
+      ...train,
+      continuousDutyId: "previous",
+      continuousComplete: null,
+      confirmContinuousEntryIds: [maintenance.id],
+    });
+    expect(saved.calculation?.effectiveSignOnAt).toBeNull();
+    expect(saved.calculation?.effectiveSignOffAt).toBe("2026-11-30T09:54");
+    expect(saved.rows.map((row) => row.dutyDate)).toEqual([
+      "2026-11-29",
+      "2026-11-30",
+    ]);
+    const entries = createDutyService(db)
+      .list(register.id, {})
+      .items.map((entry) => dutyResponse.parse(entry));
+    const [reopenedMaintenance, reopenedTrain] = entries;
+    expect(reopenedMaintenance?.id).toBe(maintenance.id);
+    expect(reopenedMaintenance?.overrides).toEqual(maintenance.overrides);
+    expect(reopenedMaintenance?.rows[0]?.calculation).toMatchObject({
+      effectiveDutyMinutes: 480,
+      effectiveProgressiveMinutes: 480,
+    });
+    expect(reopenedTrain?.id).toBe(saved.id);
+    expect(
+      reopenedTrain?.rows.map((row) => [
+        row.calculation?.effectiveDutyMinutes,
+        row.calculation?.effectiveProgressiveMinutes,
+      ]),
+    ).toEqual([
+      [360, 840],
+      [594, 1434],
+    ]);
+    const html = renderToStaticMarkup(
+      createElement(
+        Fragment,
+        null,
+        ...paginateDuties(entries).map((page, index) =>
+          createElement(PrintDutyTable, {
+            key: index,
+            rows: page,
+            onValidation: () => {},
+          }),
+        ),
+      ),
+    );
+    for (const text of [
+      "08:00",
+      "06:00",
+      "14:00",
+      "09:54",
+      "23:54",
+      "Late Memo",
+      "08:54",
+      "18:20",
+    ])
+      expect(html).toContain(text);
+  } finally {
+    db.close();
+  }
+});
+
+it("adds independent Maintenance and train durations to the progressive total", () => {
+  isolated((db, id) => {
+    const service = createDutyService(db);
+    const day = "2026-12-03";
+    const nextDay = "2026-12-04";
+    const maintenance = service.create(id, {
+      dutyType: "MAINTENANCE",
+      dutyDate: day,
+      manualSignOnAt: day + "T10:00",
+      manualSignOffAt: day + "T18:00",
+    });
+    const train = service.create(id, {
+      dutyType: "TRAIN_DUTY",
+      dutyDate: day,
+      trainNumber: "17614",
+      scheduledDepartureAt: day + "T19:30",
+      actualDepartureAt: day + "T19:30",
+      scheduledArrivalAt: nextDay + "T08:00",
+      actualArrivalAt: nextDay + "T08:00",
+    });
+    expect(maintenance.rows[0]?.calculation?.effectiveDutyMinutes).toBe(480);
+    expect(train.calculation?.effectiveSignOnAt).toBe(day + "T18:30");
+    expect(train.timings.recordedDepartureAt).toBe(day + "T19:30");
+    expect(
+      train.rows.map((row) => row.calculation?.effectiveDutyMinutes),
+    ).toEqual([330, 540]);
+    expect(train.calculation?.closingProgressiveMinutes).toBe(1350);
+  });
 });

@@ -202,7 +202,10 @@ export function DutyEntryEditor({
   const [issue, setIssue] = useState("");
   const [pendingDuty, setPendingDuty] = useState<{
     data: CreateDuty;
-    previousJourneys: readonly Pick<Entry, "id" | "train" | "dutyDate">[];
+    previousJourneys: readonly Pick<
+      Entry,
+      "id" | "train" | "dutyDate" | "type"
+    >[];
   }>();
   const [reviewSaved, setReviewSaved] = useState(false);
   const [nextType, setNextType] = useState<DutyType>();
@@ -469,7 +472,10 @@ export function DutyEntryEditor({
         ? !!entry?.calculation?.effectiveSignOnAt ||
           (!previousMember && !draft.actualDepartureAt)
         : !previousMember));
-  const showSignOff = !linked || draft.continuousComplete !== false;
+  const showSignOff =
+    draft.dutyType === "MAINTENANCE" ||
+    !linked ||
+    draft.continuousComplete !== false;
   const train = hasTrain(draft.dutyType);
   const busy = mutation.busy || mutation.blocked;
   const formId = "duty-editor-heading";
@@ -537,19 +543,22 @@ export function DutyEntryEditor({
     );
   }
 
-  function arrivalClock(arrival: ProjectedCell<string> | undefined) {
-    const editor = journeyClock(
-      "actualArrivalAt",
-      "Arrival",
-      "scheduledArrivalAt",
-    );
+  function recordedClock(
+    field: "actualDepartureAt" | "actualArrivalAt",
+    label: "Departure" | "Arrival",
+    pairedField: "scheduledDepartureAt" | "scheduledArrivalAt",
+    projection: ProjectedCell<string> | undefined,
+  ) {
+    const editor = journeyClock(field, label, pairedField);
     const recorded =
-      arrival?.state === "value" ? formatClock(arrival.value) : "";
-    if (!recorded || recorded === formatClock(draft.actualArrivalAt))
-      return editor;
+      projection?.state === "value" ? formatClock(projection.value) : "";
+    if (!recorded || recorded === formatClock(draft[field])) return editor;
     return (
       <Box component="details">
-        <Box component="summary" aria-label="Edit arrival details">
+        <Box
+          component="summary"
+          aria-label={`Edit ${label.toLowerCase()} details`}
+        >
           {recorded}
         </Box>
         {editor}
@@ -845,16 +854,22 @@ export function DutyEntryEditor({
         <TableCell>{train && !arrivalRow ? station("to") : "—"}</TableCell>
         <TableCell>
           {train
-            ? journeyClock(
+            ? recordedClock(
                 "actualDepartureAt",
                 "Departure",
                 "scheduledDepartureAt",
+                primary?.journeyProjection?.departure,
               )
             : "—"}
         </TableCell>
         <TableCell>
           {train && !arrivalRow
-            ? arrivalClock(primary?.journeyProjection?.arrival)
+            ? recordedClock(
+                "actualArrivalAt",
+                "Arrival",
+                "scheduledArrivalAt",
+                primary?.journeyProjection?.arrival,
+              )
             : "—"}
         </TableCell>
         <TableCell>
@@ -939,7 +954,12 @@ export function DutyEntryEditor({
             : project(journey?.toStation, stationText),
           project(journey?.departure, formatClock),
           next === arrivalRow
-            ? arrivalClock(journey?.arrival)
+            ? recordedClock(
+                "actualArrivalAt",
+                "Arrival",
+                "scheduledArrivalAt",
+                journey?.arrival,
+              )
             : project(journey?.arrival, formatClock),
           project(journey?.signOn, formatClock),
           journey?.signOff.state === "value"
@@ -1029,11 +1049,17 @@ export function DutyEntryEditor({
           <ConfirmationDialog
             open={!!pendingDuty}
             title="Continue the previous duty?"
-            message={`Did you work these trains and the new journey without signing off between them? ${
+            message={`${
+              pendingDuty?.previousJourneys.some(
+                ({ type }) => type === "MAINTENANCE",
+              )
+                ? "Did you continue straight from Maintenance Duty into this train duty without signing off?"
+                : "Did you work these trains and the new journey without signing off between them?"
+            } ${
               pendingDuty?.previousJourneys
                 .map(
-                  ({ train, dutyDate }) =>
-                    `${train.number ?? "Train"} (${formatCivilDate(dutyDate)})`,
+                  ({ train, dutyDate, type }) =>
+                    `${type === "MAINTENANCE" ? "Maintenance Duty" : (train.number ?? "Train")} (${formatCivilDate(dutyDate)})`,
                 )
                 .join(", ") ?? ""
             }`}

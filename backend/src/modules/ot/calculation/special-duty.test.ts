@@ -48,7 +48,7 @@ describe("special duty calculations", () => {
     expect(result.inPeriod.map((row) => row.duty.minutes)).toEqual(expected);
   });
 
-  it("preserves Maintenance corrections without reassigning the duration difference", () => {
+  it("uses the recorded Maintenance interval while preserving manual duty overrides", () => {
     const input = Object.freeze({
       ...manual,
       type: "MAINTENANCE" as const,
@@ -59,7 +59,7 @@ describe("special duty calculations", () => {
     const before = { ...input };
     const result = success(input);
     expect(result).toMatchObject({
-      calculatedDutyMinutes: 480,
+      calculatedDutyMinutes: 510,
       manualDutyMinutes: 500,
       effectiveDutyMinutes: 500,
       signing: {
@@ -67,15 +67,9 @@ describe("special duty calculations", () => {
         manualSignOffAt: "2026-12-02T07:00",
         effectiveSignOffAt: "2026-12-02T07:00",
       },
-      issues: [
-        {
-          code: "MAINTENANCE_SIGNING_DISCREPANCY",
-          effectiveSigningMinutes: 510,
-        },
-        { code: "MANUAL_DURATION_UNALLOCATED" },
-      ],
+      issues: [{ code: "MANUAL_DURATION_UNALLOCATED" }],
     });
-    expect(result.inPeriod.map((row) => row.duty.minutes)).toEqual([90, 390]);
+    expect(result.inPeriod.map((row) => row.duty.minutes)).toEqual([90, 420]);
     expect(input).toEqual(before);
     expect(
       success({ ...input, manualDutyMinutes: 0 }).effectiveDutyMinutes,
@@ -97,9 +91,9 @@ describe("special duty calculations", () => {
         manualSignOffAt: stamp("17:00"),
       }),
     ).toMatchObject({
-      calculatedDutyMinutes: 480,
-      effectiveDutyMinutes: 480,
-      inPeriod: [],
+      calculatedDutyMinutes: null,
+      effectiveDutyMinutes: null,
+      inPeriod: [{ duty: { state: "unknown", minutes: null } }],
       signing: {
         calculatedSignOffAt: null,
         effectiveSignOffAt: stamp("17:00"),

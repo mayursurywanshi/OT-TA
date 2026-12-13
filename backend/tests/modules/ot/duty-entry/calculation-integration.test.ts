@@ -155,7 +155,15 @@ it("persists safe incomplete source without presenting unknown Late Memo as know
       db.prepare("SELECT recorded_departure_at FROM ot_duty_entries").get()
         ?.recorded_departure_at,
     ).toBeNull();
+    const arrived = duties.update(entry.id, {
+      actualArrivalAt: at(1, "10:00"),
+    });
+    expect(arrived.calculation).toMatchObject({
+      status: "incomplete",
+      effectiveSignOnAt: null,
+    });
     const completed = duties.update(entry.id, {
+      manualSignOnAt: at(1, "07:00"),
       actualArrivalAt: at(1, "10:00"),
     });
     expect(completed.calculation.status).toBe("completed");
@@ -358,7 +366,7 @@ it("reorders occupied same-day positions without changing row identity or checkp
   });
 });
 
-it("distinguishes unresolved In Route, maintenance discrepancies and out-of-period arrivals", () => {
+it("accepts recorded Maintenance signing while keeping unresolved In Route and out-of-period checks", () => {
   isolated((_db, duties, register) => {
     const conflict = (input: CreateDuty, code: string) =>
       expect(() => duties.create(register, input)).toThrow(
@@ -389,20 +397,22 @@ it("distinguishes unresolved In Route, maintenance discrepancies and out-of-peri
         inRouteClassification: "partial-day",
       }).rows[0]?.calculatedDutyMinutes,
     ).toBe(240);
-    conflict(
-      {
+    expect(
+      duties.create(register, {
         dutyDate: day(2),
         dutyType: "MAINTENANCE",
         manualSignOnAt: at(2, "09:00"),
         manualSignOffAt: at(2, "16:00"),
-      },
-      "MAINTENANCE_SIGNING_DISCREPANCY",
-    );
+      }).rows[0]?.calculation,
+    ).toMatchObject({
+      effectiveDutyMinutes: 420,
+      effectiveProgressiveMinutes: 660,
+    });
     conflict(
       { ...train(14, "16:00", "23:55"), actualArrivalAt: at(15, "00:10") },
       "OUT_OF_PERIOD_DUTY",
     );
-    expect(duties.list(register, {}).items).toHaveLength(1);
+    expect(duties.list(register, {}).items).toHaveLength(2);
   });
 });
 
@@ -544,3 +554,48 @@ it.each([
     }
   },
 );
+
+it("corrects an earlier automatic Sign On on read and preserves explicit signing", () => {
+  isolated((db, duties, register) => {
+    const entry = duties.create(register, {
+      ...train(1, "16:10", "20:00"),
+      scheduledDepartureAt: at(1, "16:00"),
+    });
+    db.prepare(
+      "UPDATE ot_duty_entries SET calculated_sign_on_at = ? WHERE id = ?",
+    ).run(at(1, "15:10"), entry.id);
+    db.prepare(
+      "UPDATE ot_duty_rows SET calculated_duty_minutes = 350 WHERE duty_entry_id = ?",
+    ).run(entry.id);
+    const reopened = createDutyService(db).get(entry.id);
+    expect(reopened.timings.calculatedSignOnAt).toBe(at(1, "15:00"));
+    expect(reopened.calculation.effectiveSignOnAt).toBe(at(1, "15:00"));
+    expect(reopened.rows[0]?.calculation).toMatchObject({
+      effectiveDutyMinutes: 360,
+      effectiveProgressiveMinutes: 360,
+    });
+    expect(
+      duties.update(entry.id, { manualSignOnAt: at(1, "15:10") }).calculation
+        .effectiveSignOnAt,
+    ).toBe(at(1, "15:10"));
+  });
+});
+
+it("places automatic Sign On on the previous day for a scheduled midnight departure", () => {
+  isolated((_db, duties, register) => {
+    const entry = duties.create(register, {
+      ...train(2, "00:40", "04:00"),
+      scheduledDepartureAt: at(2, "00:30"),
+    });
+    expect(entry.calculation.effectiveSignOnAt).toBe(at(1, "23:30"));
+    expect(
+      entry.rows.map((row) => [
+        row.dutyDate,
+        row.calculation?.effectiveDutyMinutes,
+      ]),
+    ).toEqual([
+      [day(1), 30],
+      [day(2), 300],
+    ]);
+  });
+});

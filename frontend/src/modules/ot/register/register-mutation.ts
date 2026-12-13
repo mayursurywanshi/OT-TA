@@ -31,6 +31,7 @@ const conflictMessages: Record<string, string> = {
   CONTINUOUS_REGISTER_PERIOD_GAP:
     "Use adjoining register periods for a continuous duty.",
   OUT_OF_PERIOD_ARRIVAL: outsidePeriod,
+  OUT_OF_PERIOD_DEPARTURE: outsidePeriod,
   AMBIGUOUS_IN_ROUTE_CLASSIFICATION:
     "Review the In Route classification and signing times. Use Partial Day for a partial interval or clear timings that conflict with a full transit day.",
   BACKWARDS_EFFECTIVE_SIGNING_INTERVAL: signing,
@@ -46,8 +47,6 @@ const conflictMessages: Record<string, string> = {
   UNMATCHED_REST_ROW: manualData,
   GENERATED_ROW_STILL_REQUIRED:
     "The calculation still needs this generated row. Review the duty dates and timings before removing it.",
-  MAINTENANCE_SIGNING_DISCREPANCY:
-    "The signing overrides disagree with the eight-hour Maintenance Duty rule. Review or explicitly clear the relevant override.",
   MANUAL_DURATION_UNALLOCATED:
     "The manual duration could not be allocated to a physical row. Review the duty and its overrides.",
   INVALID_MANUAL_DUTY_MINUTES:
@@ -65,7 +64,9 @@ const conflictMessages: Record<string, string> = {
   AMBIGUOUS_ROW_ASSOCIATION:
     "The calculation could not safely associate this physical row. Check the row selection and duty date.",
   AMBIGUOUS_MEMO_ROW:
-    "Late Memo could not be assigned to a unique arrival row. Check the affected rows.",
+    "Late Memo could not be assigned to a unique row. Check the affected rows.",
+  MISSING_DEPARTURE_ROW:
+    "The Late Memo departure row is missing. Review the departure date and duty rows.",
   MISSING_ARRIVAL_ROW:
     "The Late Memo arrival row is missing. Review the arrival date and duty rows.",
 };

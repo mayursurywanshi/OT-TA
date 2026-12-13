@@ -397,7 +397,7 @@ describe("unified register calculation", () => {
     expect(invalidMinutes.issues[0]?.detail.code).toBe("INVALID_ROW_MINUTES");
   });
 
-  it("reports Maintenance discrepancy and ambiguous In Route", () => {
+  it("allocates the recorded Maintenance interval and still flags ambiguous In Route", () => {
     expect(
       calculateRegister({
         register,
@@ -407,8 +407,8 @@ describe("unified register calculation", () => {
           }),
         ],
         rows: [],
-      }).issues.map((i) => i.detail.code),
-    ).toContain("MAINTENANCE_SIGNING_DISCREPANCY");
+      }).rows.map(({ effectiveDutyMinutes }) => effectiveDutyMinutes),
+    ).toEqual([420]);
     expect(
       calculateRegister({
         register,

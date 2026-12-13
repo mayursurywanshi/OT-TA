@@ -6,7 +6,7 @@ import {
 } from "./civil-time.js";
 
 export interface JourneySigningInput {
-  readonly recordedDepartureAt: CivilDateTime | null;
+  readonly scheduledDepartureAt: CivilDateTime | null;
   readonly recordedArrivalAt: CivilDateTime | null;
   readonly manualSignOnAt: CivilDateTime | null;
   readonly manualSignOffAt: CivilDateTime | null;
@@ -30,7 +30,7 @@ export type JourneySigningResult =
   | {
       readonly ok: false;
       readonly code: "SIGNING_CALENDAR_OVERFLOW";
-      readonly field: "recordedDepartureAt" | "recordedArrivalAt";
+      readonly field: "scheduledDepartureAt" | "recordedArrivalAt";
     }
   | {
       readonly ok: false;
@@ -38,7 +38,7 @@ export type JourneySigningResult =
     };
 
 const signingFields = [
-  "recordedDepartureAt",
+  "scheduledDepartureAt",
   "recordedArrivalAt",
   "manualSignOnAt",
   "manualSignOffAt",
@@ -55,19 +55,19 @@ export function calculateJourneySigning(
   }
 
   const {
-    recordedDepartureAt,
+    scheduledDepartureAt,
     recordedArrivalAt,
     manualSignOnAt,
     manualSignOffAt,
   } = input;
   let calculatedSignOnAt: CivilDateTime | null = null;
   let calculatedSignOffAt: CivilDateTime | null = null;
-  let recordedField: "recordedDepartureAt" | "recordedArrivalAt" =
-    "recordedDepartureAt";
+  let recordedField: "scheduledDepartureAt" | "recordedArrivalAt" =
+    "scheduledDepartureAt";
   try {
-    if (recordedDepartureAt !== null)
+    if (scheduledDepartureAt !== null)
       calculatedSignOnAt = addCivilMinutes(
-        recordedDepartureAt,
+        scheduledDepartureAt,
         -signingOffsetMinutes,
       );
     recordedField = "recordedArrivalAt";

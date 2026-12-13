@@ -4,6 +4,7 @@ import {
   headings,
   rowValues,
   specialDutyLabel,
+  unusedSpecialDutySpan,
 } from "../duty-entry/duty-table.js";
 import type { PrintBodyRow } from "./print-pagination.js";
 import {
@@ -18,21 +19,7 @@ export const printDutyWidths = [
 const rowHeight = 7.2;
 
 export function unusedDutySpan(cells: readonly ReactNode[]) {
-  let best = { start: 1, width: 0 };
-  let current = best;
-  for (let i = 1; i <= 7; i++) {
-    const width = printDutyWidths[i]!;
-    if (cells[i] == null || cells[i] === false || cells[i] === "") {
-      current = {
-        start: current.width ? current.start : i,
-        width: current.width + width,
-      };
-      if (current.width > best.width) best = current;
-    } else {
-      current = { start: i + 1, width: 0 };
-    }
-  }
-  return best.width >= printDutyWidths[1] ? best : undefined;
+  return unusedSpecialDutySpan(cells, printDutyWidths);
 }
 
 export function dutyCellOverflows(

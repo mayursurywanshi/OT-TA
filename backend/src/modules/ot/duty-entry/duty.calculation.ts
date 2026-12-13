@@ -147,9 +147,20 @@ export function dutyReadModel(
     result?.entries.map((entry) => [entry.entry.id, entry]),
   );
   return entries.map((entry) => {
-    const signing = calculated.get(entry.id)?.signing;
+    const { signing, timing } = calculated.get(entry.id) ?? {};
     return {
       ...entry,
+      ...(timing && {
+        timings: {
+          ...entry.timings,
+          ...(signing &&
+            "calculatedSignOnAt" in signing && {
+              calculatedSignOnAt: signing.calculatedSignOnAt,
+            }),
+          recordedDepartureAt: timing.recordedDepartureAt,
+          recordedArrivalAt: timing.recordedArrivalAt,
+        },
+      }),
       calculation: {
         status,
         issues: result?.issues ?? [],
@@ -191,6 +202,7 @@ export function dutyReadModel(
         };
         return {
           ...row,
+          lateMemoState: projection.lateMemoState,
           calculation: {
             dutyState,
             effectiveDutyMinutes,

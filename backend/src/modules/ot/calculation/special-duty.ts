@@ -45,10 +45,6 @@ export type SpecialDutyInput = CommonInput &
 
 type SpecialDutyIssue =
   | DailyAllocationIssue
-  | {
-      readonly code: "MAINTENANCE_SIGNING_DISCREPANCY";
-      readonly effectiveSigningMinutes: number;
-    }
   | { readonly code: "MAINTENANCE_BASE_INTERVAL_UNAVAILABLE" }
   | { readonly code: "MANUAL_DURATION_UNALLOCATED" }
   | { readonly code: "AMBIGUOUS_IN_ROUTE_CLASSIFICATION" };
@@ -92,6 +88,10 @@ export type SpecialDutyResult =
 const maintenanceMinutes = 480;
 const fullDayMinutes = 1440;
 const unknownStation = { code: null, name: null };
+
+export function calculatedMaintenanceEnd(signOn: CivilDateTime) {
+  return addCivilMinutes(signOn, maintenanceMinutes);
+}
 
 function fragment({
   journeyId,
@@ -144,8 +144,8 @@ export function calculateSpecialDuty(
   let allocationOff = inputOff;
   try {
     if (type === "MAINTENANCE" && inputOn !== null)
-      calculatedSignOffAt = addCivilMinutes(inputOn, maintenanceMinutes);
-    if (type === "MAINTENANCE") allocationOff = calculatedSignOffAt;
+      calculatedSignOffAt = calculatedMaintenanceEnd(inputOn);
+    if (type === "MAINTENANCE") allocationOff = inputOff ?? calculatedSignOffAt;
     if (completeTransit || isZeroDuty) {
       allocationOn = midnight;
       allocationOff = completeTransit
@@ -170,18 +170,8 @@ export function calculateSpecialDuty(
     allocationOff = null;
   }
 
-  if (type === "MAINTENANCE") {
-    if (inputOn === null)
-      issues.push({ code: "MAINTENANCE_BASE_INTERVAL_UNAVAILABLE" });
-    if (
-      entered.dutyMinutes !== null &&
-      entered.dutyMinutes !== maintenanceMinutes
-    )
-      issues.push({
-        code: "MAINTENANCE_SIGNING_DISCREPANCY",
-        effectiveSigningMinutes: entered.dutyMinutes,
-      });
-  }
+  if (type === "MAINTENANCE" && inputOn === null)
+    issues.push({ code: "MAINTENANCE_BASE_INTERVAL_UNAVAILABLE" });
   const allocation = allocateDailyDuty({
     ...input,
     effectiveSignOnAt: allocationOn,
@@ -195,8 +185,7 @@ export function calculateSpecialDuty(
   if (!allocation.ok) return allocation;
   issues.push(...allocation.issues);
 
-  const calculatedDutyMinutes =
-    type === "MAINTENANCE" ? maintenanceMinutes : allocation.totalDutyMinutes;
+  const calculatedDutyMinutes = allocation.totalDutyMinutes;
   // Manual totals do not specify how their difference should be assigned to dates.
   if (
     manualDutyMinutes !== null &&

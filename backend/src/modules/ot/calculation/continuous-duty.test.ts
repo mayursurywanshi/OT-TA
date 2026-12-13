@@ -23,6 +23,7 @@ const journey = (
   dutyType: "TRAIN_DUTY",
   dutyDate: departure.slice(0, 10),
   trainNumber: number,
+  scheduledDepartureAt: departure,
   actualDepartureAt: departure,
   actualArrivalAt: arrival,
   continuousDutyId,

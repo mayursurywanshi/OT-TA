@@ -75,7 +75,11 @@ describe("total duty duration", () => {
         actualArrivalAt: stamp(actualArrival),
       });
       if (!timing.ok) throw new Error(timing.code);
-      const signing = calculateJourneySigning({ ...timing, ...noOverrides });
+      const signing = calculateJourneySigning({
+        ...timing,
+        scheduledDepartureAt: stamp("08:00"),
+        ...noOverrides,
+      });
       if (!signing.ok) throw new Error(signing.code);
       expect(calculateDutyDuration(signing)).toEqual({
         ok: true,
@@ -86,7 +90,7 @@ describe("total duty duration", () => {
 
   it("uses effective manual signing and preserves source timings, overrides and rest", () => {
     const source = Object.freeze({
-      recordedDepartureAt: stamp("08:00"),
+      scheduledDepartureAt: stamp("08:00"),
       recordedArrivalAt: stamp("12:00"),
       manualSignOnAt: stamp("06:30"),
       manualSignOffAt: stamp("13:30"),
@@ -101,7 +105,7 @@ describe("total duty duration", () => {
     });
     expect(input).toEqual(before);
     expect(source).toEqual({
-      recordedDepartureAt: stamp("08:00"),
+      scheduledDepartureAt: stamp("08:00"),
       recordedArrivalAt: stamp("12:00"),
       manualSignOnAt: stamp("06:30"),
       manualSignOffAt: stamp("13:30"),

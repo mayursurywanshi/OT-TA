@@ -189,6 +189,7 @@ describe("daily duty allocation", () => {
     });
     if (!timings.ok) throw new Error(timings.code);
     const signing = calculateJourneySigning({
+      scheduledDepartureAt: stamp(2, "00:30"),
       ...timings,
       manualSignOnAt: stamp(1, "23:00"),
       manualSignOffAt: stamp(3, "01:00"),

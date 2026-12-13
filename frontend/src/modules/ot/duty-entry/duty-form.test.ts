@@ -669,6 +669,7 @@ it("keeps both table layouts in physical order with the same timing, memo and re
       dutyType: "TRAIN_DUTY",
       dutyDate: "2026-12-06",
       trainNumber: "00099",
+      scheduledDepartureAt: "2026-12-06T22:00",
       actualDepartureAt: "2026-12-06T22:00",
       actualArrivalAt: "2026-12-06T23:00",
     });
