@@ -44,14 +44,14 @@ describe("journey timings", () => {
   );
 
   it.each([
-    ["07:55", -5, "07:55", false],
-    ["08:00", 0, "08:00", false],
-    ["08:09", 9, "08:00", false],
-    ["08:10", 10, "08:00", false],
-    ["08:11", 11, "08:11", true],
+    ["07:55", -5, "07:55"],
+    ["08:00", 0, "08:00"],
+    ["08:09", 9, "08:00"],
+    ["08:10", 10, "08:00"],
+    ["08:11", 11, "08:11"],
   ])(
     "records departure %s at the ten-minute boundary",
-    (actual, delay, recorded, memo) => {
+    (actual, delay, recorded) => {
       expect(
         calculateJourneyTimings({
           ...empty,
@@ -65,7 +65,7 @@ describe("journey timings", () => {
         recordedDepartureAt: stamp(recorded),
         departureDelayMinutes: delay,
         recordedArrivalAt: stamp("12:00"),
-        lateMemo: { state: memo ? "required" : "not-required" },
+        lateMemo: { state: "not-required" },
       });
     },
   );

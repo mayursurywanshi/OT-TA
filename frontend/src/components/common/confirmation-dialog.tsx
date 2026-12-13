@@ -19,6 +19,7 @@ export function ConfirmationDialog({
   onDismiss,
   onConfirm,
   onExited,
+  disableRestoreFocus = false,
 }: {
   open: boolean;
   title: string;
@@ -30,12 +31,14 @@ export function ConfirmationDialog({
   onDismiss?: () => void;
   onConfirm: () => void;
   onExited?: () => void;
+  disableRestoreFocus?: boolean;
 }) {
   const titleId = useId();
   const messageId = useId();
   return (
     <Dialog
       open={open}
+      disableRestoreFocus={disableRestoreFocus}
       onClose={onDismiss ?? onCancel}
       aria-labelledby={titleId}
       aria-describedby={messageId}

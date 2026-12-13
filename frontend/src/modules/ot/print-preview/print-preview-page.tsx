@@ -1,5 +1,5 @@
 import {
-  webProvisionalEntries,
+  withProvisionalJourneys,
   provisionalNotice,
 } from "../duty-entry/web-provisional-journey.js";
 import {
@@ -81,11 +81,11 @@ export function PrintPreviewPage({
   const layout = validation?.request === request ? validation : undefined;
   const total = layout?.pages ?? 0;
   const shownPage = boundedPage(page, total);
-  const webRows =
-    webOutput && result && "record" in result
-      ? webProvisionalEntries(result.entries, result.record.period)
+  const previewRows =
+    result && "record" in result
+      ? withProvisionalJourneys(result.entries, result.record.period)
       : undefined;
-  const eligibility = webRows?.provisional
+  const eligibility = previewRows?.provisional
     ? { eligible: false, reasons: [provisionalNotice] }
     : previewEligibility(request, result, layout?.status ?? "pending");
 
@@ -278,7 +278,7 @@ export function PrintPreviewPage({
           }
           onClick={() => void output("pdf")}
         >
-          Save PDF
+          Download PDF
         </Button>
       </Stack>
       {printing && (
@@ -365,7 +365,7 @@ export function PrintPreviewPage({
         aria-label="Scrollable A4 landscape preview"
         tabIndex={0}
         sx={{
-          "@media print": webRows?.provisional
+          "@media print": previewRows?.provisional
             ? { display: "none !important" }
             : undefined,
           overflow: "auto",
@@ -382,7 +382,7 @@ export function PrintPreviewPage({
             key={request?.id}
             onValidation={updateValidation}
             record={result.record}
-            entries={webRows?.entries ?? result.entries}
+            entries={previewRows?.entries ?? result.entries}
             zoom={zoom}
           />
         )}

@@ -335,3 +335,38 @@ it("displays codes without saved station names in editable columns", () => {
   expect(markup).not.toContain("Synthetic origin");
   expect(markup).not.toContain("Synthetic destination");
 });
+
+it("places missing overnight station and timing controls in their event rows", () => {
+  mock.hook.mockReturnValue({ ...enabled, result: undefined });
+  const markup = renderToStaticMarkup(
+    createElement(DutyEntryEditor, {
+      ...props,
+      dates: [date, "2026-12-07"],
+      entry: {
+        ...entry,
+        train: {
+          ...entry.train,
+          from: { code: null, name: null },
+          to: { code: null, name: null },
+        },
+        timings: {
+          ...entry.timings,
+          scheduledDepartureAt: date + "T18:45",
+          scheduledArrivalAt: "2026-12-07T07:20",
+          actualArrivalAt: null,
+        },
+      },
+    }),
+  );
+  const [departure, arrival] = markup.split(
+    'aria-label="Provisional continuation for 07/12/2026"',
+  );
+  expect(departure).toContain("From Station");
+  expect(departure).toContain("Departure date");
+  expect(departure).not.toContain("To Station");
+  expect(departure).not.toContain("Arrival date");
+  expect(arrival).toContain("To Station");
+  expect(arrival).toContain('value="07/12/2026"');
+  expect(arrival).toContain('placeholder="HH:MM"');
+  expect(arrival).not.toContain("From Station");
+});

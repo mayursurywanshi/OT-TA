@@ -2,7 +2,6 @@ import type { CivilDate } from "../../../../../shared/types/ot/common.js";
 import type { CalendarDutyRow } from "../../../../../shared/types/ot/duty-entry.js";
 import { isCivilDate } from "./civil-time.js";
 import {
-  arrivalToleranceMinutes,
   calculateJourneyTimings,
   type JourneyTimingInput,
   type JourneyTimingResult,
@@ -40,11 +39,7 @@ export type LateMemoProjection = Omit<LateMemoRowInput, "lateMemo"> & {
 export type LateMemoIssue =
   | { readonly code: "AMBIGUOUS_MEMO_ROW"; readonly rowId: number }
   | {
-      readonly code:
-        | "MISSING_ARRIVAL_ROW"
-        | "OUT_OF_PERIOD_ARRIVAL"
-        | "MISSING_DEPARTURE_ROW"
-        | "OUT_OF_PERIOD_DEPARTURE";
+      readonly code: "MISSING_ARRIVAL_ROW" | "OUT_OF_PERIOD_ARRIVAL";
       readonly date: CivilDate;
     };
 
@@ -125,19 +120,10 @@ export function allocateLateMemo(
     });
   }
   if (memoDate !== null) {
-    const arrival =
-      timing.arrivalDelayMinutes !== null &&
-      timing.arrivalDelayMinutes > arrivalToleranceMinutes;
     if (!memoInPeriod)
-      issues.push({
-        code: arrival ? "OUT_OF_PERIOD_ARRIVAL" : "OUT_OF_PERIOD_DEPARTURE",
-        date: memoDate,
-      });
+      issues.push({ code: "OUT_OF_PERIOD_ARRIVAL", date: memoDate });
     else if (!journeyRows.some((row) => row.dutyDate === memoDate))
-      issues.push({
-        code: arrival ? "MISSING_ARRIVAL_ROW" : "MISSING_DEPARTURE_ROW",
-        date: memoDate,
-      });
+      issues.push({ code: "MISSING_ARRIVAL_ROW", date: memoDate });
   }
   return { ok: true, lateMemo, rows, issues };
 }

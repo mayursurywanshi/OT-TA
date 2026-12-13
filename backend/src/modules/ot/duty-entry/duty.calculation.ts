@@ -67,7 +67,36 @@ export function recalculateDuties(
     );
   }
   const conflicts = blockingIssues(result, entries);
-  if (conflicts.length || (!result.persistencePlan && obsolete.length)) {
+  const incomplete = new Set(result.issues.map(({ entryId }) => entryId));
+  // A provisional journey must not stop a different, verified overnight
+  // journey from persisting its physical rows.
+  const completeTrains = new Set(
+    result.entries
+      .filter(
+        ({ entry, calculatedDutyMinutes }) =>
+          entry.type === "TRAIN_DUTY" &&
+          calculatedDutyMinutes !== null &&
+          !incomplete.has(entry.id),
+      )
+      .map(({ entry }) => entry.id),
+  );
+  const plan =
+    result.persistencePlan ??
+    (!conflicts.length && completeTrains.size
+      ? {
+          entries: result.entries.filter(({ entry }) =>
+            completeTrains.has(entry.id),
+          ),
+          rows: result.rows.filter(({ dutyEntryId }) =>
+            completeTrains.has(dutyEntryId),
+          ),
+        }
+      : null);
+  if (
+    conflicts.length ||
+    (!result.persistencePlan &&
+      obsolete.some(({ dutyEntryId }) => !completeTrains.has(dutyEntryId)))
+  ) {
     const issues = conflicts.length ? conflicts : [...result.issues];
     const invalid = issues.every(({ detail }) =>
       /^(INVALID_|.*OVERFLOW|BACKWARDS)/.test(detail.code),
@@ -78,7 +107,6 @@ export function recalculateDuties(
     );
   }
 
-  const plan = result.persistencePlan;
   for (const row of removedRows) {
     if (
       row.generated &&
@@ -203,6 +231,9 @@ export function dutyReadModel(
         return {
           ...row,
           lateMemoState: projection.lateMemoState,
+          lateMemo:
+            projection.lateMemoState === "required" ||
+            (row.lateMemoState !== "required" && row.lateMemo),
           calculation: {
             dutyState,
             effectiveDutyMinutes,

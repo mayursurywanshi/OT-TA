@@ -532,7 +532,7 @@ describe("read-only print preview", () => {
       }),
     );
     expect(markup).toMatch(/<button[^>]*disabled[^>]*>Print<\/button>/);
-    expect(markup).toMatch(/<button[^>]*disabled[^>]*>Save PDF<\/button>/);
+    expect(markup).toMatch(/<button[^>]*disabled[^>]*>Download PDF<\/button>/);
     expect(markup).toContain("Select a saved register");
     expect(markup).not.toContain("RUNNING STAFF HOURS OF DUTY REGISTER");
   });

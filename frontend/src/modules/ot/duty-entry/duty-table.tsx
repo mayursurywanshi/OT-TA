@@ -298,6 +298,12 @@ export function rowValues(
   const projection = managed ? row.calculation?.journeyProjection : null;
   const useProjection =
     managed && (projection != null || entry.type === "TRAIN_DUTY");
+  const stationCell = (
+    cell: NonNullable<typeof projection>["fromStation"] | undefined,
+  ) =>
+    entry.type === "TRAIN_DUTY" && cell?.state === "not-applicable"
+      ? null
+      : projectedValue(cell, stationLabel);
   const rowType = displayedDutyType(entry, row);
   const special = ["MAINTENANCE", "TR", "LAP", "IN_ROUTE"].includes(rowType);
   const trainNumber = useProjection
@@ -369,10 +375,10 @@ export function rowValues(
       trainText
     ),
     useProjection
-      ? projectedValue(projection?.fromStation, stationLabel)
+      ? stationCell(projection?.fromStation)
       : first && stationLabel(entry.train.from),
     useProjection
-      ? projectedValue(projection?.toStation, stationLabel)
+      ? stationCell(projection?.toStation)
       : first && stationLabel(entry.train.to),
     useProjection
       ? projectedTime(projection?.departure, "recorded")
@@ -650,6 +656,7 @@ export function DutyTable({
                   {pageHeading(tableIndex)}
                   <TableRow
                     selected={selected}
+                    data-duty-row-id={row.id}
                     aria-label={
                       provisional
                         ? `Provisional continuation for ${formatCivilDate(row.dutyDate)}`

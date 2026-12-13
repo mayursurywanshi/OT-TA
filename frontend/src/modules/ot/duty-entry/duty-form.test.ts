@@ -518,7 +518,7 @@ describe("dated backend journey projections", () => {
       expect(cells.slice(0, 10)).toEqual([
         "00042",
         "TEST-A",
-        "—",
+        "",
         "22:00",
         "—",
         "21:00",
@@ -529,7 +529,7 @@ describe("dated backend journey projections", () => {
       ]);
       expect(cells.slice(13, 23)).toEqual([
         "00042",
-        "—",
+        "",
         "TEST-B",
         "—",
         "06:00",
@@ -556,7 +556,7 @@ describe("dated backend journey projections", () => {
       const markup = registerMarkup([entry]);
       const cells = visibleCells(markup);
       expect(cells[13]).toBe("In Route00042");
-      expect(cells.slice(14, 20)).toEqual(["—", "—", "—", "—", "—", "—"]);
+      expect(cells.slice(14, 20)).toEqual(["", "", "—", "—", "—", "—"]);
       expect([
         cells[8],
         cells[9],
@@ -642,7 +642,7 @@ it("leaves unresolved projected arrival blank even when an actual arrival is ava
   projection.arrival = { state: "unresolved", value: null };
   projection.toStation = { state: "not-applicable", value: null };
   const cells = visibleCells(registerMarkup([entry]));
-  expect([cells[2], cells[4]]).toEqual(["—", ""]);
+  expect([cells[2], cells[4]]).toEqual(["", ""]);
 });
 
 it("keeps both table layouts in physical order with the same timing, memo and rest values", () => {

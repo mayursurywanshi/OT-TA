@@ -1,11 +1,10 @@
-import { isWebPrintOrigin } from "../print-preview/web-print-output.js";
 import {
-  webProvisionalEntries,
+  withProvisionalJourneys,
   provisionalNotice,
 } from "../duty-entry/web-provisional-journey.js";
 import { formatCivilDate } from "../../../utils/civil-format.js";
 import { Button, Stack, Typography } from "@mui/material";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { OtRegister } from "../../../../../shared/types/ot/register.js";
 import { ConfirmationDialog } from "../../../components/common/confirmation-dialog.js";
 import { ConnectionFeedback } from "../../../components/common/connection-feedback.js";
@@ -178,6 +177,48 @@ function RegisterSession({
   const deleteTrigger = useRef<HTMLButtonElement>(null);
   const mounted = useRef(false);
   const [readGate] = useState(createRegisterReadGate);
+  const registerGrid = useRef<HTMLDivElement>(null);
+  const beforeDutySave = useRef<{ top: number; left: number }>(undefined);
+  const savedDutyViewport = useRef<{
+    top: number;
+    left: number;
+    rowId?: number;
+  }>(undefined);
+
+  function rememberDutyViewport() {
+    const grid = registerGrid.current;
+    const main = grid?.closest<HTMLElement>(".application-main");
+    const table = grid?.querySelector<HTMLElement>(
+      '[aria-label="Scrollable duty register"]',
+    );
+    if (main && table)
+      beforeDutySave.current = { top: main.scrollTop, left: table.scrollLeft };
+  }
+
+  useLayoutEffect(() => {
+    const viewport = savedDutyViewport.current;
+    const grid = registerGrid.current;
+    if (loading || readFailed || !viewport || !grid) return;
+    const main = grid.closest<HTMLElement>(".application-main");
+    const table = grid.querySelector<HTMLElement>(
+      '[aria-label="Scrollable duty register"]',
+    );
+    if (!main || !table) return;
+    savedDutyViewport.current = undefined;
+    main.scrollTop = viewport.top;
+    table.scrollLeft = viewport.left;
+    const row = grid.querySelector<HTMLElement>(
+      `[data-duty-row-id="${viewport.rowId}"]`,
+    );
+    if (row) {
+      const view = main.getBoundingClientRect();
+      const line = row.getBoundingClientRect();
+      if (line.bottom <= view.top) main.scrollTop += line.top - view.top;
+      else if (line.top >= view.bottom)
+        main.scrollTop += line.bottom - view.bottom;
+      row.querySelector("button")?.focus({ preventScroll: true });
+    }
+  }, [entries, loading, readFailed]);
 
   useEffect(() => {
     mounted.current = true;
@@ -246,6 +287,19 @@ function RegisterSession({
     refresh();
   }
 
+  function finishDuty(entry: Entry) {
+    const viewport = beforeDutySave.current;
+    if (viewport) {
+      const row =
+        entry.rows.find((row) => row.id === selection?.rowId) ??
+        entry.rows.find((row) => row.dutyDate === entry.dutyDate) ??
+        entry.rows[0];
+      savedDutyViewport.current = { ...viewport, rowId: row?.id };
+      beforeDutySave.current = undefined;
+    }
+    finished("Duty entry saved.");
+  }
+
   function reconcile() {
     if (!mounted.current) return;
     setRefreshReason("uncertain");
@@ -256,9 +310,9 @@ function RegisterSession({
     refresh();
   }
 
-  const webRows =
-    register && entries && isWebPrintOrigin()
-      ? webProvisionalEntries(entries, register.period)
+  const displayRows =
+    register && entries
+      ? withProvisionalJourneys(entries, register.period)
       : undefined;
   const currentSelection = validDutySelection(entries ?? [], selection);
   const selected = entries?.find(
@@ -324,7 +378,6 @@ function RegisterSession({
   }
 
   const inline = editor?.kind === "add" || editor?.kind === "edit";
-  const registerGrid = useRef<HTMLDivElement>(null);
   const editTrigger = useRef<HTMLButtonElement>(null);
   const dates = register
     ? dateOptions(register.period.from, register.period.to)
@@ -443,7 +496,7 @@ function RegisterSession({
             Select a date in the table to edit its duty. Scroll sideways to see
             all 14 columns.
           </Typography>
-          {webRows?.provisional && (
+          {displayRows?.provisional && (
             <Typography role="status">{provisionalNotice}</Typography>
           )}
           <Stack spacing={0} ref={registerGrid}>
@@ -493,23 +546,26 @@ function RegisterSession({
                             setEditor(undefined);
                             requestAnimationFrame(() => {
                               if (editor.kind === "edit")
-                                editTrigger.current?.focus();
+                                editTrigger.current?.focus({
+                                  preventScroll: true,
+                                });
                               else if (editor.kind === "add")
                                 registerGrid.current
                                   ?.querySelector<HTMLElement>(
                                     `[aria-label="Blank duty row ${editor.slot + 1}"] [role="combobox"]`,
                                   )
-                                  ?.focus();
+                                  ?.focus({ preventScroll: true });
                             });
                           }}
-                          saved={() => finished("Duty entry saved.")}
+                          beforeSave={rememberDutyViewport}
+                          saved={finishDuty}
                           reconcile={reconcile}
                         />
                       ),
                     }
                   : undefined
               }
-              entries={webRows?.entries ?? entries}
+              entries={displayRows?.entries ?? entries}
               selection={currentSelection}
               select={(target) => {
                 if (!opening && !editor) setSelection(target);

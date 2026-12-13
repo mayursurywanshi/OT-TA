@@ -1,3 +1,4 @@
+import { withProvisionalJourneys } from "./web-provisional-journey.js";
 import { continuousDutyCandidate } from "../../../../../backend/src/modules/ot/calculation/calculate-register.js";
 import { createDutyRepository } from "../../../../../backend/src/modules/ot/duty-entry/duty.repository.js";
 import { RegisterPaperPreview } from "../print-preview/register-paper-preview.js";
@@ -899,3 +900,80 @@ it("adds independent Maintenance and train durations to the progressive total", 
     expect(train.calculation?.closingProgressiveMinutes).toBe(1350);
   });
 });
+
+it.each([null, date + "T18:45"])(
+  "projects a next-day destination while preserving the saved departure %s",
+  (savedDeparture) => {
+    isolated((db, id) => {
+      const service = createDutyService(db);
+      const created = service.create(id, {
+        dutyType: "TRAIN_DUTY",
+        dutyDate: date,
+        trainNumber: "17612",
+        fromStationCode: "CSMT",
+        toStationCode: "NED",
+        scheduledDepartureAt: date + "T18:45",
+        actualDepartureAt: savedDeparture,
+        scheduledArrivalAt: next + "T07:20",
+        rows: [{ dutyDate: date }],
+      });
+      const period = { from: date, to: next };
+      const reopen = () => dutyResponse.parse(service.get(created.id));
+      const draft = withProvisionalJourneys([reopen()], period);
+      expect(draft.provisional).toBe(true);
+      expect(
+        draft.entries[0]?.rows[0]?.calculation?.journeyProjection,
+      ).toMatchObject({
+        fromStation: { value: { code: "CSMT" } },
+        toStation: { value: null },
+        departure: { value: savedDeparture },
+        signOn: { value: date + "T17:45" },
+      });
+      expect(reopen().timings.actualDepartureAt).toBe(savedDeparture);
+      expect(draft.entries[0]?.rows[1]).toMatchObject({
+        dutyDate: next,
+        calculation: {
+          effectiveDutyMinutes: null,
+          effectiveProgressiveMinutes: null,
+          column8Marker: null,
+          journeyProjection: {
+            toStation: { value: { code: "NED" } },
+            arrival: { value: null },
+            signOff: { value: null },
+          },
+        },
+      });
+      expect(reopen().rows).toHaveLength(1);
+      const later = service.create(id, {
+        dutyType: "TRAIN_DUTY",
+        dutyDate: "2026-12-07",
+        trainNumber: "17612",
+        scheduledDepartureAt: "2026-12-07T18:45",
+        actualDepartureAt: "2026-12-07T18:45",
+        scheduledArrivalAt: "2026-12-08T07:20",
+        actualArrivalAt: "2026-12-08T07:36",
+        rows: [{ dutyDate: "2026-12-07" }],
+      });
+      expect(service.get(later.id).rows.map((row) => row.dutyDate)).toEqual([
+        "2026-12-07",
+        "2026-12-08",
+      ]);
+      service.update(created.id, {
+        actualDepartureAt: date + "T18:55",
+        actualArrivalAt: next + "T07:36",
+      });
+      const verified = reopen();
+      expect(verified.id).toBe(created.id);
+      expect(service.list(id, {}).items).toHaveLength(2);
+      expect(
+        verified.rows.map((row) => [row.dutyDate, row.lateMemoState]),
+      ).toEqual([
+        [date, "not-required"],
+        [next, "required"],
+      ]);
+      expect(withProvisionalJourneys([verified], period).provisional).toBe(
+        false,
+      );
+    });
+  },
+);

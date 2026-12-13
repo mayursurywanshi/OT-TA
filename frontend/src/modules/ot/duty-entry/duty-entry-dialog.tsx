@@ -1,4 +1,3 @@
-import { isWebPrintOrigin } from "../print-preview/web-print-output.js";
 import {
   provisionalJourneyDays,
   provisionalNotice,
@@ -34,6 +33,10 @@ import {
   savedContinuousDutyCandidate,
 } from "../../../../../backend/src/modules/ot/calculation/calculate-register.js";
 import type { CreateDuty } from "../../../../../shared/validations/ot/duty-entry.js";
+import {
+  isCivilDate,
+  isCivilDateTime,
+} from "../../../../../backend/src/modules/ot/calculation/civil-time.js";
 import { previewDutyDraft } from "./duty-draft-preview.js";
 import { useRegisterMutation } from "../register/register-mutation.js";
 import type {
@@ -164,6 +167,7 @@ export function DutyEntryEditor({
   seed,
   close,
   saved,
+  beforeSave,
   reconcile,
   leaveFromHeader,
 }: {
@@ -175,6 +179,7 @@ export function DutyEntryEditor({
   seed?: BlankDutySeed;
   close: () => void;
   saved: (entry: Entry) => void;
+  beforeSave?: () => void;
   reconcile: () => void;
   leaveFromHeader?: React.RefObject<((destination: () => void) => void) | null>;
 }) {
@@ -212,6 +217,7 @@ export function DutyEntryEditor({
   const mutation = useRegisterMutation(true);
   const [discard, setDiscard] = useState<{ run: () => void } | null>(null);
   const start = useRef<HTMLTableRowElement>(null);
+  const saveTrigger = useRef<HTMLButtonElement>(null);
   const focusTrain = Boolean(seed?.date || seed?.trainNumber || seed?.dutyType);
   const [detailDate, setDetailDate] = useState("");
   useEffect(() => {
@@ -330,6 +336,7 @@ export function DutyEntryEditor({
   }
 
   function submit({ draft }: { draft: DutyDraft }) {
+    beforeSave?.();
     setIssue("");
     if (
       !entry &&
@@ -417,10 +424,38 @@ export function DutyEntryEditor({
     candidateInDraft?.kind === "open"
       ? candidateInDraft.previous.continuousDutyId
       : null;
+  const train = hasTrain(draft.dutyType);
+  const journey = draft.dutyType === "TRAIN_DUTY";
+  const eventDate = (timestamp: string) => {
+    const date = timestamp.split("T")[0];
+    return isCivilDate(date) ? date : undefined;
+  };
+  const departureDay = journey
+    ? (eventDate(draft.actualDepartureAt) ??
+      eventDate(draft.scheduledDepartureAt) ??
+      draft.dutyDate)
+    : draft.dutyDate;
+  const arrivalDay = journey
+    ? (eventDate(draft.actualArrivalAt) ??
+      eventDate(draft.scheduledArrivalAt) ??
+      departureDay)
+    : draft.dutyDate;
+  const actualArrival = isCivilDateTime(draft.actualArrivalAt)
+    ? draft.actualArrivalAt
+    : null;
+  // A date or a partial clock can guide the editor without becoming an
+  // actual event or invalidating the other calculated rows while typing.
+  const previewDraft = {
+    ...draft,
+    actualDepartureAt: isCivilDateTime(draft.actualDepartureAt)
+      ? draft.actualDepartureAt
+      : "",
+    actualArrivalAt: actualArrival ?? "",
+  };
   const preview = previewDutyDraft(
     openGroup
       ? {
-          ...draft,
+          ...previewDraft,
           continuousDutyId: openGroup,
           continuousComplete: draft.manualSignOffAt
             ? true
@@ -428,7 +463,7 @@ export function DutyEntryEditor({
               ? null
               : false,
         }
-      : draft,
+      : previewDraft,
     { id: registerId, from: dates[0] ?? "", to: dates.at(-1) ?? "" },
     entries ?? (entry ? [entry] : []),
     entry,
@@ -438,20 +473,23 @@ export function DutyEntryEditor({
   const row = draft.rows[detailIndex] ?? makeRow(mainDate);
   const calculated = preview?.rows.find((r) => r.date === mainDate);
   const primary = preview?.rows.find((r) => r.date === draft.dutyDate);
-  const continuations =
-    preview?.rows.filter((r) => r.date !== draft.dutyDate) ?? [];
-  const provisional =
-    isWebPrintOrigin() && draft.dutyType === "TRAIN_DUTY"
-      ? provisionalJourneyDays(
-          draft.actualDepartureAt || null,
-          draft.scheduledArrivalAt || null,
-          draft.actualArrivalAt || null,
-          { from: dates[0] ?? "", to: dates.at(-1) ?? "" },
-        ).filter(({ date }) => !continuations.some((row) => row.date === date))
-      : [];
-  const arrivalRow = continuations.find(
-    ({ journeyProjection }) => journeyProjection?.arrival.state === "value",
-  );
+  const provisional = journey
+    ? provisionalJourneyDays(departureDay, arrivalDay, actualArrival, {
+        from: dates[0] ?? "",
+        to: dates.at(-1) ?? "",
+      })
+    : [];
+  const continuationDates = [
+    ...new Set([
+      ...(preview?.rows.map(({ date }) => date) ?? []),
+      ...provisional.map(({ date }) => date),
+      ...(train
+        ? [departureDay, arrivalDay].filter((date) => dates.includes(date))
+        : []),
+    ]),
+  ]
+    .filter((date) => date !== draft.dutyDate)
+    .sort();
   const linked = !!draft.continuousDutyId;
   const savedMember =
     entry && entry.continuousDutyId === draft.continuousDutyId;
@@ -476,7 +514,6 @@ export function DutyEntryEditor({
     draft.dutyType === "MAINTENANCE" ||
     !linked ||
     draft.continuousComplete !== false;
-  const train = hasTrain(draft.dutyType);
   const busy = mutation.busy || mutation.blocked;
   const formId = "duty-editor-heading";
 
@@ -496,10 +533,22 @@ export function DutyEntryEditor({
     field: keyof typeof trainTimes,
     label: string,
     pairedField?: keyof typeof trainTimes,
+    eventDate = draft.dutyDate,
   ) {
     const [date = "", time = ""] = draft[field].split("T");
+    const dateField = (
+      <DateField
+        label={`${label} date`}
+        value={date || eventDate}
+        onChange={(value) =>
+          change({ [field]: value || time ? `${value}T${time}` : "" })
+        }
+      />
+    );
+    const missing = !isCivilDateTime(draft[field]);
     return (
       <Stack spacing={0.5}>
+        {missing && dateField}
         <ClockField
           label={label}
           value={time}
@@ -507,7 +556,7 @@ export function DutyEntryEditor({
           onChange={(event) =>
             change({
               [field]: event.target.value
-                ? `${date || draft.dutyDate}T${event.target.value}`
+                ? `${date || eventDate}T${event.target.value}`
                 : "",
             })
           }
@@ -523,17 +572,11 @@ export function DutyEntryEditor({
               ? "Arrival details"
               : `${date ? formatCivilDate(date) || "Date" : "Date"}${pairedField ? " / Schedule" : ""}`}
           </Box>
-          <DateField
-            label={`${label} date`}
-            value={date || draft.dutyDate}
-            onChange={(value) =>
-              change({ [field]: value || time ? `${value}T${time}` : "" })
-            }
-          />
+          {!missing && dateField}
           {pairedField && (
             <CivilDateTime
               label={trainTimes[pairedField]}
-              defaultDate={draft.dutyDate}
+              defaultDate={eventDate}
               value={draft[pairedField]}
               change={(value) => change({ [pairedField]: value })}
             />
@@ -548,8 +591,9 @@ export function DutyEntryEditor({
     label: "Departure" | "Arrival",
     pairedField: "scheduledDepartureAt" | "scheduledArrivalAt",
     projection: ProjectedCell<string> | undefined,
+    eventDate?: string,
   ) {
-    const editor = journeyClock(field, label, pairedField);
+    const editor = journeyClock(field, label, pairedField, eventDate);
     const recorded =
       projection?.state === "value" ? formatClock(projection.value) : "";
     if (!recorded || recorded === formatClock(draft[field])) return editor;
@@ -606,6 +650,15 @@ export function DutyEntryEditor({
         </Stack>
       );
     }
+    if (journey && field === "manualSignOnAt" && !draft.scheduledDepartureAt)
+      return (
+        <CivilDateTime
+          label={label}
+          value={draft[field]}
+          defaultDate={departureDay}
+          change={(value) => change({ [field]: value })}
+        />
+      );
     return zeroDuty(draft.dutyType) ? (
       "—"
     ) : (
@@ -850,27 +903,33 @@ export function DutyEntryEditor({
             )}
           </Box>
         </TableCell>
-        <TableCell>{train ? station("from") : "—"}</TableCell>
-        <TableCell>{train && !arrivalRow ? station("to") : "—"}</TableCell>
         <TableCell>
-          {train
-            ? recordedClock(
-                "actualDepartureAt",
-                "Departure",
-                "scheduledDepartureAt",
-                primary?.journeyProjection?.departure,
-              )
-            : "—"}
+          {train && departureDay === draft.dutyDate && station("from")}
         </TableCell>
         <TableCell>
-          {train && !arrivalRow
-            ? recordedClock(
-                "actualArrivalAt",
-                "Arrival",
-                "scheduledArrivalAt",
-                primary?.journeyProjection?.arrival,
-              )
-            : "—"}
+          {train && arrivalDay === draft.dutyDate && station("to")}
+        </TableCell>
+        <TableCell>
+          {train &&
+            departureDay === draft.dutyDate &&
+            recordedClock(
+              "actualDepartureAt",
+              "Departure",
+              "scheduledDepartureAt",
+              primary?.journeyProjection?.departure,
+              departureDay,
+            )}
+        </TableCell>
+        <TableCell>
+          {train &&
+            arrivalDay === draft.dutyDate &&
+            recordedClock(
+              "actualArrivalAt",
+              "Arrival",
+              "scheduledArrivalAt",
+              primary?.journeyProjection?.arrival,
+              arrivalDay,
+            )}
         </TableCell>
         <TableCell>
           {showSignOn &&
@@ -882,7 +941,8 @@ export function DutyEntryEditor({
         </TableCell>
         <TableCell>
           {showSignOff &&
-            (arrivalRow && primary?.journeyProjection?.signOff.state !== "value"
+            (arrivalDay !== draft.dutyDate &&
+            primary?.journeyProjection?.signOff.state !== "value"
               ? "—"
               : signing(
                   "manualSignOffAt",
@@ -913,7 +973,7 @@ export function DutyEntryEditor({
           <Box component="details">
             <Box component="summary">Checkpoint</Box>
             {minutes("progressiveOverrideMinutes")}
-            {continuations.length > 0 && (
+            {continuationDates.length > 0 && (
               <DutyDateSelect
                 label="Day for overrides"
                 dates={dates}
@@ -927,78 +987,60 @@ export function DutyEntryEditor({
         <TableCell />
         <TableCell />
       </TableRow>
-      {continuations.map((next) => {
-        const project = <T,>(
-          cell: ProjectedCell<T> | undefined,
-          format: (v: T) => string,
-        ) =>
-          cell?.state === "value"
-            ? format(cell.value)
-            : cell?.state === "not-applicable"
-              ? "—"
-              : "";
-        const journey = next.journeyProjection;
-        const stationText = (station: { code: string | null }) =>
-          station.code ?? "";
+      {continuationDates.map((date) => {
+        const next = preview?.rows.find((row) => row.date === date);
+        const estimated = provisional.find((row) => row.date === date);
+        const projection = next?.journeyProjection;
+        const destination = train && date === arrivalDay;
+        const origin = train && date === departureDay;
+        const inRoute =
+          projection?.representation === "in-route" ||
+          (estimated && !estimated.destination);
         const values = [
-          formatCivilDate(next.date),
-          [
-            project(journey?.trainNumber, (v) => v),
-            journey?.representation === "in-route" ? "In Route" : "",
-          ]
+          formatCivilDate(date),
+          [draft.trainNumber, inRoute ? "In Route" : ""]
             .filter(Boolean)
             .join(" · "),
-          project(journey?.fromStation, stationText),
-          next === arrivalRow
-            ? station("to")
-            : project(journey?.toStation, stationText),
-          project(journey?.departure, formatClock),
-          next === arrivalRow
+          origin ? station("from") : null,
+          destination ? station("to") : null,
+          origin
+            ? recordedClock(
+                "actualDepartureAt",
+                "Departure",
+                "scheduledDepartureAt",
+                projection?.departure,
+                date,
+              )
+            : null,
+          destination
             ? recordedClock(
                 "actualArrivalAt",
                 "Arrival",
                 "scheduledArrivalAt",
-                journey?.arrival,
+                projection?.arrival,
+                date,
               )
-            : project(journey?.arrival, formatClock),
-          project(journey?.signOn, formatClock),
-          journey?.signOff.state === "value"
-            ? signing("manualSignOffAt", "Sign Off", journey.signOff.value)
-            : project(journey?.signOff, formatClock),
-          next.column8Marker,
-          formatDuration(next.effectiveDutyMinutes),
-          formatDuration(next.effectiveProgressiveMinutes),
+            : null,
+          projection?.signOn.state === "value"
+            ? formatClock(projection.signOn.value)
+            : null,
+          projection?.signOff.state === "value"
+            ? signing("manualSignOffAt", "Sign Off", projection.signOff.value)
+            : null,
+          next?.column8Marker,
+          formatDuration(next?.effectiveDutyMinutes),
+          formatDuration(next?.effectiveProgressiveMinutes),
           null,
           null,
           null,
         ];
         return (
           <TableRow
-            key={next.date}
-            aria-label={`Calculated continuation for ${formatCivilDate(next.date)}`}
+            key={destination ? "destination" : origin ? "departure" : date}
+            aria-label={`${estimated ? "Provisional" : "Calculated"} continuation for ${formatCivilDate(date)}`}
           >
             {values.map((value, index) => (
               <TableCell key={index}>{value}</TableCell>
-            ))}
-          </TableRow>
-        );
-      })}
-      {provisional.map(({ date, destination }) => {
-        const values = [
-          formatCivilDate(date),
-          [draft.trainNumber, destination ? "" : "In Route"]
-            .filter(Boolean)
-            .join(" · "),
-          "",
-          destination ? draft.toStationCode : "",
-        ];
-        return (
-          <TableRow
-            key={date}
-            aria-label={`Provisional continuation for ${formatCivilDate(date)}`}
-          >
-            {Array.from({ length: 14 }, (_, index) => (
-              <TableCell key={index}>{values[index]}</TableCell>
             ))}
           </TableRow>
         );
@@ -1030,6 +1072,7 @@ export function DutyEntryEditor({
             {mutation.busy && <SaveStatus state="saving" />}
             <Stack direction="row" spacing={1}>
               <Button
+                ref={saveTrigger}
                 form={formId}
                 type="submit"
                 variant="contained"
@@ -1065,6 +1108,8 @@ export function DutyEntryEditor({
             }`}
             confirmLabel="Yes"
             cancelLabel="No"
+            disableRestoreFocus
+            onExited={() => saveTrigger.current?.focus({ preventScroll: true })}
             onDismiss={() => setPendingDuty(undefined)}
             onCancel={() => {
               if (pendingDuty) saveNewDuty(pendingDuty.data);
@@ -1094,10 +1139,13 @@ export function DutyEntryEditor({
               .join(", ")}`}
             confirmLabel="Yes"
             cancelLabel="No"
+            disableRestoreFocus
+            onExited={() => saveTrigger.current?.focus({ preventScroll: true })}
             onCancel={() => setReviewSaved(false)}
             onConfirm={() => {
               setReviewSaved(false);
               if (!entry || reviewCandidates.length < 2) return;
+              beforeSave?.();
               void mutation.submit(
                 () =>
                   dutyApi.update(entry.id, {

@@ -47,6 +47,7 @@ export interface DailyAllocationInput extends DutyDurationInput {
   readonly fromStation: Readonly<StationDetails>;
   readonly toStation: Readonly<StationDetails>;
   readonly actualDepartureAt?: CivilDateTime | null;
+  readonly scheduledDepartureAt?: CivilDateTime | null;
   readonly recordedDepartureAt: CivilDateTime | null;
   readonly recordedArrivalAt: CivilDateTime | null;
   readonly scheduledArrivalAt?: CivilDateTime | null;
@@ -135,7 +136,8 @@ export type DailyAllocationResult =
         | "recordedDepartureAt"
         | "recordedArrivalAt"
         | "actualArrivalAt"
-        | "actualDepartureAt";
+        | "actualDepartureAt"
+        | "scheduledDepartureAt";
     };
 
 function isId(id: number): boolean {
@@ -250,6 +252,7 @@ export function allocateDailyDuty(
     return { ok: false, code: "INVALID_REGISTER_PERIOD" };
   for (const field of [
     "actualDepartureAt",
+    "scheduledDepartureAt",
     "recordedDepartureAt",
     "recordedArrivalAt",
     "actualArrivalAt",
@@ -267,6 +270,8 @@ export function allocateDailyDuty(
   const departureDate = dateOf(
     input.actualDepartureAt ?? input.recordedDepartureAt,
   );
+  const originDate =
+    departureDate ?? dateOf(input.scheduledDepartureAt ?? null);
   const arrivalDate = dateOf(input.recordedArrivalAt);
   const actualArrivalDate = dateOf(input.actualArrivalAt);
   const signOnDate = dateOf(input.effectiveSignOnAt);
@@ -298,12 +303,7 @@ export function allocateDailyDuty(
     (recordedInterval === null || recordedInterval >= 0);
   const arrivalMismatch = arrivalsOnDifferentDates && !retainedSchedule;
   const arrivalEventDate = retainedSchedule ? actualArrivalDate : arrivalDate;
-  for (const date of [
-    departureDate,
-    arrivalEventDate,
-    signOnDate,
-    signOffDate,
-  ]) {
+  for (const date of [originDate, arrivalEventDate, signOnDate, signOffDate]) {
     if (date !== null) dateSet.add(date);
   }
   if (retainedSchedule && (arrivalDate < from || arrivalDate > to))
@@ -399,7 +399,7 @@ export function allocateDailyDuty(
       fromStation: eventCell(
         fromStation,
         date,
-        departureDate ?? signOnDate ?? input.includeDates?.[0] ?? null,
+        originDate ?? signOnDate ?? input.includeDates?.[0] ?? null,
       ),
       toStation: arrivalCellUnresolved
         ? { state: "unresolved", value: null }
@@ -407,7 +407,7 @@ export function allocateDailyDuty(
             toStation,
             date,
             arrivalEventDate ??
-              departureDate ??
+              originDate ??
               signOnDate ??
               signOffDate ??
               input.includeDates?.[0] ??
@@ -416,7 +416,7 @@ export function allocateDailyDuty(
       departure: eventCell(
         input.recordedDepartureAt,
         date,
-        departureDate ?? signOnDate,
+        originDate ?? signOnDate,
       ),
       arrival: arrivalCellUnresolved
         ? { state: "unresolved", value: null }

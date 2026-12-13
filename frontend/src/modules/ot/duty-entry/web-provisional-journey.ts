@@ -1,7 +1,7 @@
 import type { Entry } from "./duty-form-data.js";
 
 export const provisionalNotice =
-  "Provisional journey rows follow the timetable. Confirm actual arrival before printing or saving a PDF.";
+  "Provisional journey rows follow the timetable. Confirm actual arrival before printing or downloading a PDF.";
 
 export function provisionalJourneyDays(
   departure: string | null,
@@ -31,7 +31,7 @@ export function provisionalJourneyDays(
   return days;
 }
 
-export function webProvisionalEntries(
+export function withProvisionalJourneys(
   entries: Entry[],
   period: { from: string; to: string },
 ) {
@@ -49,53 +49,76 @@ export function webProvisionalEntries(
     )
       return entry;
     const days = provisionalJourneyDays(
-      timings.actualDepartureAt,
+      timings.actualDepartureAt ??
+        timings.scheduledDepartureAt ??
+        entry.dutyDate,
       timings.scheduledArrivalAt,
       timings.actualArrivalAt,
       period,
-    ).filter(({ date }) => !entry.rows.some((row) => row.dutyDate === date));
+    );
     if (!days.length) return entry;
     provisional = true;
-    const rows: Entry["rows"] = days.map(({ date, destination }) => ({
-      ...first,
-      id: provisionalId--,
-      dutyDate: date,
-      generated: true,
-      runningMinutes: null,
-      calculatedDutyMinutes: null,
-      lateMemo: false,
-      lateMemoState: "unknown",
-      overrides: { dutyMinutes: null, progressiveMinutes: null },
-      rest: {
-        outStationMinutes: null,
-        homeStationMinutes: null,
-        periodicMinutes: null,
-        nightInBed: null,
-        periodicNote: null,
-      },
-      calculation: {
-        dutyState: "unknown",
-        effectiveDutyMinutes: null,
-        calculatedProgressiveMinutes: null,
-        effectiveProgressiveMinutes: null,
-        column8Marker: null,
-        journeyProjection: {
-          representation: destination ? "train-duty" : "in-route",
-          trainNumber: entry.train.number
-            ? { state: "value", value: entry.train.number }
-            : unknown,
-          fromStation: unknown,
-          toStation: destination
-            ? { state: "value", value: entry.train.to }
-            : unknown,
-          departure: unknown,
-          arrival: unknown,
-          signOn: unknown,
-          signOff: unknown,
+    const rows: Entry["rows"] = days
+      .filter(({ date }) => !entry.rows.some((row) => row.dutyDate === date))
+      .map(({ date, destination }) => ({
+        ...first,
+        id: provisionalId--,
+        dutyDate: date,
+        generated: true,
+        runningMinutes: null,
+        calculatedDutyMinutes: null,
+        lateMemo: false,
+        lateMemoState: "unknown",
+        overrides: { dutyMinutes: null, progressiveMinutes: null },
+        rest: {
+          outStationMinutes: null,
+          homeStationMinutes: null,
+          periodicMinutes: null,
+          nightInBed: null,
+          periodicNote: null,
         },
-      },
-    }));
-    return { ...entry, rows: [...entry.rows, ...rows] };
+        calculation: {
+          dutyState: "unknown",
+          effectiveDutyMinutes: null,
+          calculatedProgressiveMinutes: null,
+          effectiveProgressiveMinutes: null,
+          column8Marker: null,
+          journeyProjection: {
+            representation: destination ? "train-duty" : "in-route",
+            trainNumber: entry.train.number
+              ? { state: "value", value: entry.train.number }
+              : unknown,
+            fromStation: unknown,
+            toStation: destination
+              ? { state: "value", value: entry.train.to }
+              : unknown,
+            departure: unknown,
+            arrival: unknown,
+            signOn: unknown,
+            signOff: unknown,
+          },
+        },
+      }));
+    const destination = days.find((day) => day.destination)?.date;
+    const saved = entry.rows.map((row): Entry["rows"][number] => {
+      const calculation = row.calculation;
+      const journeyProjection = calculation?.journeyProjection;
+      if (!destination || !calculation || !journeyProjection) return row;
+      return {
+        ...row,
+        calculation: {
+          ...calculation,
+          journeyProjection: {
+            ...journeyProjection,
+            toStation:
+              row.dutyDate === destination
+                ? { state: "value", value: entry.train.to }
+                : unknown,
+          },
+        },
+      };
+    });
+    return { ...entry, rows: [...saved, ...rows] };
   });
   return { entries: provisional ? projected : entries, provisional };
 }
