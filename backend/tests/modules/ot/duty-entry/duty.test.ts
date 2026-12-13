@@ -334,7 +334,7 @@ describe("duty API", () => {
       await patch(entry.id, { description: "Synthetic" })
     ).json();
     expect(unchanged.timings.arrivalDelayMinutes).toBe(-1);
-    expect(unchanged.rows[0].lateMemo).toBe(true);
+    expect(unchanged.rows[0].lateMemo).toBe(false);
     const updated = (
       await patch(entry.id, { actualArrivalAt: "2026-12-05T00:30" })
     ).json();

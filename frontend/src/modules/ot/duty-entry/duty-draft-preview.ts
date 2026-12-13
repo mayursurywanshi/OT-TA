@@ -48,6 +48,7 @@ export function previewDutyDraft(
         dutyDate: data.dutyDate,
         continuousDutyId,
         continuousComplete: data.continuousComplete,
+        manualLateMemo: data.manualLateMemo,
         description: data.description ?? null,
         inRouteClassification: data.inRouteClassification,
         train: {
@@ -65,6 +66,7 @@ export function previewDutyDraft(
           scheduledDepartureAt: data.scheduledDepartureAt ?? null,
           scheduledArrivalAt: data.scheduledArrivalAt ?? null,
           actualDepartureAt: data.actualDepartureAt ?? null,
+          manualDepartureAt: data.manualDepartureAt ?? null,
           actualArrivalAt: data.actualArrivalAt ?? null,
         },
         overrides: {

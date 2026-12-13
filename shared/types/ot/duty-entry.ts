@@ -21,6 +21,7 @@ export interface JourneyTimings {
   scheduledDepartureAt: CivilDateTime | null;
   scheduledArrivalAt: CivilDateTime | null;
   actualDepartureAt: CivilDateTime | null;
+  manualDepartureAt?: CivilDateTime | null;
   actualArrivalAt: CivilDateTime | null;
   recordedDepartureAt: CivilDateTime | null;
   recordedArrivalAt: CivilDateTime | null;
@@ -61,6 +62,7 @@ export interface CalculationIssue {
 export interface DutyEntry extends AuditTimestamps {
   continuousDutyId?: string | null;
   continuousComplete?: boolean | null;
+  manualLateMemo?: boolean | null;
   id: number;
   registerId: number;
   order: number;

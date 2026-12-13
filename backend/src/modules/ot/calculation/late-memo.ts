@@ -28,6 +28,7 @@ export interface LateMemoAllocationInput {
     to: CivilDate;
   }>;
   readonly timings: JourneyTimingInput;
+  readonly manualLateMemo?: boolean | null;
   readonly rows: readonly LateMemoRowInput[];
 }
 
@@ -77,7 +78,13 @@ export function allocateLateMemo(
     return { ok: false, code: "INVALID_REGISTER_PERIOD" };
   const timing = calculateJourneyTimings(input.timings);
   if (!timing.ok) return timing;
-  const { lateMemo } = timing;
+  const lateMemo: LateMemo =
+    input.manualLateMemo === true && input.timings.actualArrivalAt
+      ? { state: "required", date: input.timings.actualArrivalAt.slice(0, 10) }
+      : {
+          state: input.manualLateMemo === false ? "not-required" : "unknown",
+          date: null,
+        };
 
   const idCounts = new Map<number, number>();
   const dateCounts = new Map<CivilDate, number>();

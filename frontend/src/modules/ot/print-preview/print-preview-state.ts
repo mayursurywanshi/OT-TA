@@ -62,6 +62,18 @@ export function previewEligibility(
       reasons.push("The register has no saved duty rows.");
     if (result.entries.some((entry) => !entry.rows.length))
       reasons.push("Resolve entries without saved duty rows.");
+    if (
+      result.entries.some(
+        (entry) =>
+          entry.type === "TRAIN_DUTY" &&
+          entry.calculation?.status === "incomplete" &&
+          !entry.timings.actualArrivalAt &&
+          !entry.calculation.effectiveSignOffAt,
+      )
+    )
+      reasons.push(
+        "Complete the missing train timings before printing or saving.",
+      );
     if (layout === "overflow")
       reasons.push("Correct the page layout errors before output.");
     if (layout === "pending")

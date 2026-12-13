@@ -16,7 +16,6 @@ import { PrintPreviewPage } from "./print-preview-page.js";
 import {
   fitPaperWidth,
   RegisterPaperPreview,
-  stepZoom,
 } from "./register-paper-preview.js";
 
 import { dutyApi } from "../duty-entry/duty-api.js";
@@ -416,7 +415,7 @@ describe("read-only print preview", () => {
       );
     for (const zoom of [50, 150]) {
       const markup = page(zoom);
-      expect(markup.match(/<dd><\/dd>/g)).toHaveLength(5);
+      expect(markup.match(/<dd(?: [^>]*)?><\/dd>/g)).toHaveLength(5);
       expect(markup).toContain("width:297mm;min-height:210mm");
       expect(markup).toContain("Synthetic body");
       expect(markup).toContain('data-print-layout="pending"');
@@ -513,13 +512,10 @@ describe("read-only print preview", () => {
     expect(markup).toContain("TEST rowless entry");
   });
 
-  it("fits both landscape dimensions and bounds manual zoom", () => {
+  it("fits the landscape sheet to the available width", () => {
     expect(fitPaperWidth(1200)).toBe(106);
     expect(fitPaperWidth(562)).toBe(50);
     expect(fitPaperWidth(3000)).toBe(200);
-    expect(stepZoom(50, -1)).toBe(50);
-    expect(stepZoom(200, 1)).toBe(200);
-    expect(stepZoom(stepZoom(100, 1), -1)).toBe(100);
   });
 
   it("leaves both output controls disabled and does not initially render a register", () => {

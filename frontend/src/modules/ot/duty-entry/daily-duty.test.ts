@@ -423,6 +423,7 @@ it.each(["REST", "IPC"] as const)(
         const draft = dailyDraft(dailyDefaults(date));
         Object.assign(draft, {
           trainNumber: "00042",
+          manualLateMemo: memo === "required" ? "yes" : "no",
           fromStationCode: "SYN-A",
           toStationCode: "SYN-B",
           scheduledDepartureAt: date + "T08:00",
@@ -1097,6 +1098,7 @@ it("saves and rereads manually sourced train data through IPC with HTTP unavaila
     expect(incomplete.data.calculation?.status).toBe("incomplete");
     const edit = makeDraft(date, incomplete.data);
     Object.assign(edit, {
+      manualLateMemo: "yes",
       fromStationCode: "SYN-C",
       actualArrivalAt: date + "T12:16",
       manualSignOnAt: date + "T06:30",
@@ -1345,7 +1347,7 @@ it.each(["REST", "IPC"] as const)(
           expect(view).toContain(">63:32</span>");
           expect(
             visible(view).filter((value) => value === "Late Memo"),
-          ).toHaveLength(1);
+          ).toHaveLength(0);
         }
       });
     } finally {

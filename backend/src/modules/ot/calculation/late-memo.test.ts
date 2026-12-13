@@ -27,6 +27,7 @@ const row = (
   lateMemo: true,
 });
 const base: LateMemoAllocationInput = {
+  manualLateMemo: true,
   journeyId: 8,
   registerPeriod: period,
   rows: [row(1)],
@@ -53,10 +54,11 @@ describe("Late Memo row allocation", () => {
     ["12:00", null, "unknown"],
     [null, "12:30", "unknown"],
   ])(
-    "uses the timing result for scheduled %s and actual %s",
+    "uses only the manual choice for scheduled %s and actual %s",
     (scheduled, actual, state) => {
       const result = success({
         ...base,
+        manualLateMemo: state === "unknown" ? undefined : state === "required",
         timings: {
           ...base.timings,
           scheduledArrivalAt: stamp(scheduled),
@@ -142,6 +144,7 @@ describe("Late Memo row allocation", () => {
     ]);
     const cleared = success({
       ...base,
+      manualLateMemo: null,
       rows,
       timings: { ...base.timings, actualArrivalAt: stamp("12:15") },
     });

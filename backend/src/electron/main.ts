@@ -231,7 +231,11 @@ async function start() {
     database =
       smoke?.open() ?? openDesktopDatabase(storage, app.isPackaged, true);
     handlers = createBusinessHandlers(database);
-    history = createDocumentHistory(database, smoke?.root ?? storage.root);
+    history = createDocumentHistory(
+      database,
+      smoke?.root ?? storage.root,
+      smoke?.root ?? (portableWindows ? dirname(storage.root) : storage.root),
+    );
   }
   function reopenDatabase() {
     closeDatabase();
@@ -331,11 +335,13 @@ async function start() {
     },
     savePdf: (record, bytes, authorize, signal) =>
       storePortablePdf(
-        smoke?.root ?? storage.root,
+        smoke?.root ?? (portableWindows ? dirname(storage.root) : storage.root),
         record,
         bytes,
         authorize,
         signal,
+        "Saved Register",
+        history?.indexedNames(),
       ),
   });
   for (const action of [

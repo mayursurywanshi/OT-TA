@@ -25,7 +25,10 @@ const filters = z.strictObject({
   to: z.iso.date().optional(),
   page: z.coerce.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
 });
-type Indexed = Omit<PrintedDocument, "id" | "integrity"> & { sha256: string };
+type Indexed = Omit<PrintedDocument, "id" | "integrity"> & {
+  sha256: string;
+  relativePath: string;
+};
 type ListingItem = {
   id: string;
   filename: string;
@@ -56,7 +59,7 @@ export function registerWebDocumentRoutes(
 ) {
   const legacyDirectory = join(workspace, "printed-documents");
   const indexedDirectory = join(legacyDirectory, "OT");
-  const fields = `filename, register_id AS registerId, period_from AS 'from',
+  const fields = `filename, relative_path AS relativePath, register_id AS registerId, period_from AS 'from',
     period_to AS 'to', generated_at AS generatedAt, page_count AS pages, size_bytes AS bytes, sha256`;
   const all = database.prepare(`SELECT ${fields} FROM printed_documents`);
   const find = database.prepare(
@@ -75,7 +78,19 @@ export function registerWebDocumentRoutes(
     filename: string,
     index?: Indexed,
   ): Promise<{ integrity: DocumentIntegrity; pdf?: Buffer }> {
-    const directory = index ? indexedDirectory : legacyDirectory;
+    const savedDirectory = join(workspace, "Saved Register");
+    const saved = index?.relativePath === `Saved Register/${filename}`;
+    if (
+      index &&
+      !saved &&
+      index.relativePath !== `printed-documents/OT/${filename}`
+    )
+      return { integrity: "unsafe" };
+    const directory = index
+      ? saved
+        ? savedDirectory
+        : indexedDirectory
+      : legacyDirectory;
     if (!(index ? indexedName : legacyName).test(filename))
       return { integrity: "unsafe" };
     try {

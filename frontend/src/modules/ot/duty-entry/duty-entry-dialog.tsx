@@ -36,7 +36,9 @@ import type { CreateDuty } from "../../../../../shared/validations/ot/duty-entry
 import {
   isCivilDate,
   isCivilDateTime,
+  signedCivilMinutes,
 } from "../../../../../backend/src/modules/ot/calculation/civil-time.js";
+import { departureReviewMinutes } from "../../../../../backend/src/modules/ot/calculation/journey-timings.js";
 import { previewDutyDraft } from "./duty-draft-preview.js";
 import { useRegisterMutation } from "../register/register-mutation.js";
 import type {
@@ -178,7 +180,7 @@ export function DutyEntryEditor({
   initialDate?: string;
   seed?: BlankDutySeed;
   close: () => void;
-  saved: (entry: Entry) => void;
+  saved: (entry: Entry, savePdf?: boolean) => void;
   beforeSave?: () => void;
   reconcile: () => void;
   leaveFromHeader?: React.RefObject<((destination: () => void) => void) | null>;
@@ -207,6 +209,7 @@ export function DutyEntryEditor({
   const [issue, setIssue] = useState("");
   const [pendingDuty, setPendingDuty] = useState<{
     data: CreateDuty;
+    savePdf: boolean;
     previousJourneys: readonly Pick<
       Entry,
       "id" | "train" | "dutyDate" | "type"
@@ -268,6 +271,8 @@ export function DutyEntryEditor({
       // A cleared name belongs to the previous train, not a manual edit.
       if (!("trainName" in patch)) next.trainName = "";
       touched.current.delete("trainName");
+      next.manualDepartureAt = "";
+      next.manualLateMemo = "";
     }
     if (
       next.trainNumber !== current.trainNumber ||
@@ -312,6 +317,10 @@ export function DutyEntryEditor({
         cleared[key] = "";
       cleared.journeyDate = "";
     }
+    if (type !== "TRAIN_DUTY") {
+      cleared.manualDepartureAt = "";
+      cleared.manualLateMemo = "";
+    }
     if (zeroDuty(type)) {
       cleared.manualSignOnAt = "";
       cleared.manualSignOffAt = "";
@@ -335,7 +344,7 @@ export function DutyEntryEditor({
     });
   }
 
-  function submit({ draft }: { draft: DutyDraft }) {
+  function submit({ draft }: { draft: DutyDraft }, savePdf: boolean) {
     beforeSave?.();
     setIssue("");
     if (
@@ -392,18 +401,28 @@ export function DutyEntryEditor({
             )
           : undefined;
       if (candidate?.kind === "confirm") {
-        setPendingDuty({ data, previousJourneys: candidate.previousJourneys });
+        setPendingDuty({
+          data,
+          savePdf,
+          previousJourneys: candidate.previousJourneys,
+        });
         return;
       }
-      saveNewDuty(data);
+      saveNewDuty(data, savePdf);
     } else if (entry?.registerId === registerId) {
       const data = payload.parsed.data;
-      void mutation.submit(() => dutyApi.update(entry.id, data), saved);
+      void mutation.submit(
+        () => dutyApi.update(entry.id, data),
+        (updated) => saved(updated, savePdf),
+      );
     }
   }
 
-  function saveNewDuty(data: CreateDuty) {
-    void mutation.submit(() => dutyApi.create(registerId, data), saved);
+  function saveNewDuty(data: CreateDuty, savePdf: boolean) {
+    void mutation.submit(
+      () => dutyApi.create(registerId, data),
+      (updated) => saved(updated, savePdf),
+    );
   }
 
   const reviewCandidates =
@@ -431,7 +450,8 @@ export function DutyEntryEditor({
     return isCivilDate(date) ? date : undefined;
   };
   const departureDay = journey
-    ? (eventDate(draft.actualDepartureAt) ??
+    ? (eventDate(draft.manualDepartureAt) ??
+      eventDate(draft.actualDepartureAt) ??
       eventDate(draft.scheduledDepartureAt) ??
       draft.dutyDate)
     : draft.dutyDate;
@@ -451,6 +471,9 @@ export function DutyEntryEditor({
       ? draft.actualDepartureAt
       : "",
     actualArrivalAt: actualArrival ?? "",
+    manualDepartureAt: isCivilDateTime(draft.manualDepartureAt)
+      ? draft.manualDepartureAt
+      : "",
   };
   const preview = previewDutyDraft(
     openGroup
@@ -593,6 +616,36 @@ export function DutyEntryEditor({
     projection: ProjectedCell<string> | undefined,
     eventDate?: string,
   ) {
+    if (field === "actualDepartureAt" && journey) {
+      const delay = signedCivilMinutes(
+        draft.actualDepartureAt || null,
+        draft.scheduledDepartureAt || null,
+      );
+      if (
+        draft.manualDepartureAt ||
+        (delay !== null && delay > departureReviewMinutes)
+      ) {
+        return (
+          <Stack spacing={0.5}>
+            <Typography>
+              {formatClock(
+                draft.manualDepartureAt || draft.scheduledDepartureAt,
+              )}
+            </Typography>
+            <CivilDateTime
+              label="Confirm departure"
+              value={draft.manualDepartureAt}
+              defaultDate={eventDate ?? departureDay}
+              change={(manualDepartureAt) => change({ manualDepartureAt })}
+            />
+            <Box component="details">
+              <Box component="summary">Reported / scheduled departure</Box>
+              {journeyClock(field, label, pairedField, eventDate)}
+            </Box>
+          </Stack>
+        );
+      }
+    }
     const editor = journeyClock(field, label, pairedField, eventDate);
     const recorded =
       projection?.state === "value" ? formatClock(projection.value) : "";
@@ -608,6 +661,34 @@ export function DutyEntryEditor({
         {editor}
       </Box>
     );
+  }
+
+  function memo(date: string) {
+    return journey && date === arrivalDay ? (
+      <TextField
+        select
+        fullWidth
+        label="Late Memo"
+        value={draft.manualLateMemo}
+        slotProps={{
+          inputLabel: { shrink: true },
+          select: {
+            displayEmpty: true,
+            renderValue: (value) =>
+              value === "yes" ? "Yes" : value === "no" ? "No" : "Unselected",
+          },
+        }}
+        onChange={(event) => {
+          const value = event.target.value;
+          if (value === "" || value === "yes" || value === "no")
+            change({ manualLateMemo: value });
+        }}
+      >
+        <MenuItem value="">Unselected</MenuItem>
+        <MenuItem value="yes">Yes</MenuItem>
+        <MenuItem value="no">No</MenuItem>
+      </TextField>
+    ) : null;
   }
 
   function signing(
@@ -727,7 +808,18 @@ export function DutyEntryEditor({
           <form
             id={formId}
             noValidate
-            onSubmit={(event) => void handleSubmit(submit)(event)}
+            onSubmit={(event) => {
+              const submitter = (event.nativeEvent as SubmitEvent).submitter;
+              const savePdf =
+                submitter?.getAttribute("value") === "register-pdf";
+              if (savePdf && entry && !isDirty) {
+                event.preventDefault();
+                beforeSave?.();
+                saved(entry, true);
+                return;
+              }
+              void handleSubmit((data) => submit(data, savePdf))(event);
+            }}
           >
             <DutyDateSelect
               label="Date"
@@ -904,56 +996,57 @@ export function DutyEntryEditor({
           </Box>
         </TableCell>
         <TableCell>
-          {train && departureDay === draft.dutyDate && station("from")}
+          {train && departureDay === draft.dutyDate ? station("from") : "—"}
         </TableCell>
         <TableCell>
-          {train && arrivalDay === draft.dutyDate && station("to")}
+          {train && arrivalDay === draft.dutyDate ? station("to") : "—"}
         </TableCell>
         <TableCell>
-          {train &&
-            departureDay === draft.dutyDate &&
-            recordedClock(
-              "actualDepartureAt",
-              "Departure",
-              "scheduledDepartureAt",
-              primary?.journeyProjection?.departure,
-              departureDay,
-            )}
+          {train && departureDay === draft.dutyDate
+            ? recordedClock(
+                "actualDepartureAt",
+                "Departure",
+                "scheduledDepartureAt",
+                primary?.journeyProjection?.departure,
+                departureDay,
+              )
+            : "—"}
         </TableCell>
         <TableCell>
-          {train &&
-            arrivalDay === draft.dutyDate &&
-            recordedClock(
-              "actualArrivalAt",
-              "Arrival",
-              "scheduledArrivalAt",
-              primary?.journeyProjection?.arrival,
-              arrivalDay,
-            )}
+          {train && arrivalDay === draft.dutyDate
+            ? recordedClock(
+                "actualArrivalAt",
+                "Arrival",
+                "scheduledArrivalAt",
+                primary?.journeyProjection?.arrival,
+                arrivalDay,
+              )
+            : "—"}
         </TableCell>
         <TableCell>
-          {showSignOn &&
-            signing(
-              "manualSignOnAt",
-              "Sign On",
-              preview?.signing?.effectiveSignOnAt,
-            )}
+          {showSignOn
+            ? signing(
+                "manualSignOnAt",
+                "Sign On",
+                preview?.signing?.effectiveSignOnAt,
+              )
+            : "—"}
         </TableCell>
         <TableCell>
-          {showSignOff &&
-            (arrivalDay !== draft.dutyDate &&
-            primary?.journeyProjection?.signOff.state !== "value"
+          {showSignOff
+            ? arrivalDay !== draft.dutyDate &&
+              primary?.journeyProjection?.signOff.state !== "value"
               ? "—"
               : signing(
                   "manualSignOffAt",
                   "Sign Off",
                   preview?.signing?.effectiveSignOffAt,
-                ))}
+                )
+            : "—"}
         </TableCell>
         <TableCell>
-          {[formatDuration(primary?.runningMinutes), primary?.column8Marker]
-            .filter(Boolean)
-            .join(" · ")}
+          {formatDuration(primary?.runningMinutes)}
+          {memo(draft.dutyDate)}
         </TableCell>
         <TableCell>
           <Typography>
@@ -1001,8 +1094,8 @@ export function DutyEntryEditor({
           [draft.trainNumber, inRoute ? "In Route" : ""]
             .filter(Boolean)
             .join(" · "),
-          origin ? station("from") : null,
-          destination ? station("to") : null,
+          origin ? station("from") : "—",
+          destination ? station("to") : "—",
           origin
             ? recordedClock(
                 "actualDepartureAt",
@@ -1011,7 +1104,7 @@ export function DutyEntryEditor({
                 projection?.departure,
                 date,
               )
-            : null,
+            : "—",
           destination
             ? recordedClock(
                 "actualArrivalAt",
@@ -1020,14 +1113,14 @@ export function DutyEntryEditor({
                 projection?.arrival,
                 date,
               )
-            : null,
+            : "—",
           projection?.signOn.state === "value"
             ? formatClock(projection.signOn.value)
-            : null,
+            : "—",
           projection?.signOff.state === "value"
             ? signing("manualSignOffAt", "Sign Off", projection.signOff.value)
-            : null,
-          next?.column8Marker,
+            : "—",
+          memo(date),
           formatDuration(next?.effectiveDutyMinutes),
           formatDuration(next?.effectiveProgressiveMinutes),
           null,
@@ -1112,19 +1205,23 @@ export function DutyEntryEditor({
             onExited={() => saveTrigger.current?.focus({ preventScroll: true })}
             onDismiss={() => setPendingDuty(undefined)}
             onCancel={() => {
-              if (pendingDuty) saveNewDuty(pendingDuty.data);
+              if (pendingDuty)
+                saveNewDuty(pendingDuty.data, pendingDuty.savePdf);
               setPendingDuty(undefined);
             }}
             onConfirm={() => {
               if (pendingDuty)
-                saveNewDuty({
-                  ...pendingDuty.data,
-                  continuousDutyId: "previous",
-                  continuousComplete: null,
-                  confirmContinuousEntryIds: pendingDuty.previousJourneys.map(
-                    ({ id }) => id,
-                  ),
-                });
+                saveNewDuty(
+                  {
+                    ...pendingDuty.data,
+                    continuousDutyId: "previous",
+                    continuousComplete: null,
+                    confirmContinuousEntryIds: pendingDuty.previousJourneys.map(
+                      ({ id }) => id,
+                    ),
+                  },
+                  pendingDuty.savePdf,
+                );
               setPendingDuty(undefined);
             }}
           />

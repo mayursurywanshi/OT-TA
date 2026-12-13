@@ -210,7 +210,7 @@ it("previews the recorded arrival tolerance and Late Memo without saving", () =>
   });
   expect(
     previewDutyDraft(
-      { ...draft, actualArrivalAt: date + "T12:16" },
+      { ...draft, actualArrivalAt: date + "T12:16", manualLateMemo: "yes" },
       register,
       [],
     )?.rows[0],
@@ -306,7 +306,7 @@ it.each([
     if (count === 2) {
       expect(markup).toContain("12715 · In Route");
       expect(markup).toContain("41:11");
-      expect(markup.match(/Late Memo/g)).toHaveLength(1);
+      expect(markup).toContain("Unselected");
       expect(markup).not.toContain("Scheduled: 21:45");
       expect(markup.indexOf('value="21:45"')).toBeGreaterThan(
         markup.indexOf('aria-label="Calculated continuation for 09/12/2026"'),

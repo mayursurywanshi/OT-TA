@@ -56,6 +56,7 @@ export interface RegisterDutySnapshot extends Readonly<
   readonly overrides: Readonly<DutyEntry["overrides"]>;
   readonly continuousDutyId?: string | null;
   readonly continuousComplete?: boolean | null;
+  readonly manualLateMemo?: boolean | null;
   readonly inRouteClassification?:
     "full-transit-day" | "partial-day" | "unknown";
 }
@@ -258,7 +259,8 @@ function calculateEntry(
     trainNumber: entry.train.number,
     fromStation: entry.train.from,
     toStation: entry.train.to,
-    actualDepartureAt: entry.timings.actualDepartureAt,
+    actualDepartureAt:
+      entry.timings.manualDepartureAt ?? entry.timings.actualDepartureAt,
     scheduledDepartureAt: entry.timings.scheduledDepartureAt,
     scheduledArrivalAt: entry.timings.scheduledArrivalAt,
     actualArrivalAt: entry.timings.actualArrivalAt,
@@ -899,6 +901,7 @@ export function calculateRegister(
           journeyId: entry.id,
           registerPeriod: register,
           timings: entry.timings,
+          manualLateMemo: entry.manualLateMemo,
           rows: fragments.map((part, index) => ({
             id: index + 1,
             registerId: register.id,

@@ -73,6 +73,8 @@ export async function storePortablePdf(
   bytes: Buffer,
   authorize: () => Promise<boolean>,
   signal?: AbortSignal,
+  folder: "printed-documents/OT" | "Saved Register" = "printed-documents/OT",
+  reservedNames: readonly string[] = [],
 ) {
   if (signal?.aborted) return;
   if (!isAbsolute(root)) throw new PdfStorageError("storage");
@@ -81,8 +83,11 @@ export async function storePortablePdf(
     throw new PdfStorageError("storage");
   const hostPath = process.platform === "win32" ? win32 : posix;
   const physicalRoot = realpathSync(root);
-  const printed = descendant(physicalRoot, "printed-documents", hostPath);
-  const directory = descendant(printed, "OT", hostPath);
+  const directory = descendant(physicalRoot, folder, hostPath);
+  const directories =
+    folder === "Saved Register"
+      ? [directory]
+      : [descendant(physicalRoot, "printed-documents", hostPath), directory];
   function validate(parent: string, expected?: Stats) {
     const current = lstatSync(parent);
     if (
@@ -100,7 +105,7 @@ export async function storePortablePdf(
     !same(lstatSync(root), rootStat)
   )
     throw new PdfStorageError("storage");
-  for (const path of [printed, directory]) {
+  for (const path of directories) {
     try {
       mkdirSync(path);
     } catch (error) {
@@ -108,16 +113,14 @@ export async function storePortablePdf(
     }
     validate(path);
   }
-  const printedStat = validate(printed);
-  const directoryStat = validate(directory);
+  const directoryStats = directories.map((path) => validate(path));
   function revalidate() {
     if (
       !samePath(realpathSync(root), physicalRoot) ||
       !same(lstatSync(root), rootStat)
     )
       throw new PdfStorageError("storage");
-    validate(printed, printedStat);
-    validate(directory, directoryStat);
+    directories.forEach((path, index) => validate(path, directoryStats[index]));
   }
   function removeOwned(path: string, expected: Stats | undefined) {
     if (!expected) return;
@@ -177,7 +180,7 @@ export async function storePortablePdf(
     for (let attempt = 0; attempt < 32; attempt++) {
       const filename = pdfFilename(
         record,
-        nextCopy(record, readdirSync(directory)),
+        nextCopy(record, [...readdirSync(directory), ...reservedNames]),
       );
       const destination = join(directory, filename);
       revalidate();
@@ -215,7 +218,7 @@ export async function storePortablePdf(
         )
           throw new PdfStorageError("publication-unknown");
         closeSync(descriptor);
-        return { filename, relativePath: `printed-documents/OT/${filename}` };
+        return { filename, relativePath: `${folder}/${filename}` };
       } catch {
         try {
           closeSync(descriptor);

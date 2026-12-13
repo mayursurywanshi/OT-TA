@@ -7,6 +7,7 @@ import { isCivilDateTime, signedCivilMinutes } from "./civil-time.js";
 export interface JourneyTimingInput {
   readonly scheduledDepartureAt: CivilDateTime | null;
   readonly actualDepartureAt: CivilDateTime | null;
+  readonly manualDepartureAt?: CivilDateTime | null;
   readonly scheduledArrivalAt: CivilDateTime | null;
   readonly actualArrivalAt: CivilDateTime | null;
 }
@@ -34,18 +35,19 @@ export type JourneyTimingResult =
 const sourceFields = [
   "scheduledDepartureAt",
   "actualDepartureAt",
+  "manualDepartureAt",
   "scheduledArrivalAt",
   "actualArrivalAt",
 ] as const;
 export const arrivalToleranceMinutes = 15;
-export const departureToleranceMinutes = 10;
+export const departureReviewMinutes = 60;
 
 export function calculateJourneyTimings(
   input: JourneyTimingInput,
 ): JourneyTimingResult {
   for (const field of sourceFields) {
     const value = input[field];
-    if (value !== null && !isCivilDateTime(value))
+    if (value != null && !isCivilDateTime(value))
       return { ok: false, code: "INVALID_SOURCE_TIMESTAMP", field };
   }
 
@@ -73,22 +75,15 @@ export function calculateJourneyTimings(
     actualArrivalAt,
     scheduledArrivalAt,
   );
-  const lateMemo: LateMemo =
-    arrivalDelayMinutes === null
-      ? { state: "unknown", date: null }
-      : arrivalDelayMinutes > arrivalToleranceMinutes &&
-          actualArrivalAt !== null
-        ? { state: "required", date: actualArrivalAt.slice(0, 10) }
-        : { state: "not-required", date: null };
-
+  const lateMemo: LateMemo = {
+    state: arrivalDelayMinutes === null ? "unknown" : "not-required",
+    date: null,
+  };
   const recordedDepartureAt =
-    departureDelayMinutes !== null &&
-    departureDelayMinutes >= 0 &&
-    departureDelayMinutes <= departureToleranceMinutes
-      ? scheduledDepartureAt
-      : actualDepartureAt;
+    input.manualDepartureAt ?? scheduledDepartureAt ?? actualDepartureAt;
   const recordedArrivalAt =
-    actualArrivalAt !== null && lateMemo.state === "not-required"
+    arrivalDelayMinutes !== null &&
+    arrivalDelayMinutes <= arrivalToleranceMinutes
       ? scheduledArrivalAt
       : actualArrivalAt;
 

@@ -296,14 +296,21 @@ export function rowValues(
     : (row.overrides.dutyMinutes ?? row.calculatedDutyMinutes);
   const progressiveMinutes = displayedProgressiveMinutes(entry, row);
   const projection = managed ? row.calculation?.journeyProjection : null;
-  const useProjection =
-    managed && (projection != null || entry.type === "TRAIN_DUTY");
+  const useProjection = managed && projection != null;
   const stationCell = (
     cell: NonNullable<typeof projection>["fromStation"] | undefined,
-  ) =>
-    entry.type === "TRAIN_DUTY" && cell?.state === "not-applicable"
-      ? null
-      : projectedValue(cell, stationLabel);
+  ) => projectedValue(cell, stationLabel) ?? "—";
+  const trainDuty = entry.type === "TRAIN_DUTY";
+  const departureDate =
+    (
+      t.manualDepartureAt ??
+      t.actualDepartureAt ??
+      t.scheduledDepartureAt
+    )?.slice(0, 10) ?? entry.dutyDate;
+  const arrivalDate =
+    (t.actualArrivalAt ?? t.scheduledArrivalAt)?.slice(0, 10) ?? departureDate;
+  const departureOnRow = trainDuty ? row.dutyDate === departureDate : first;
+  const arrivalOnRow = trainDuty ? row.dutyDate === arrivalDate : first;
   const rowType = displayedDutyType(entry, row);
   const special = ["MAINTENANCE", "TR", "LAP", "IN_ROUTE"].includes(rowType);
   const trainNumber = useProjection
@@ -329,7 +336,9 @@ export function rowValues(
         )
       : null;
   const memo =
-    row.lateMemoState === "required" ? row.calculation?.column8Marker : null;
+    entry.manualLateMemo === true && row.lateMemoState === "required"
+      ? row.calculation?.column8Marker
+      : null;
   const column8 = [formatDuration(row.runningMinutes), memo]
     .filter(Boolean)
     .join(" · ");
@@ -376,22 +385,35 @@ export function rowValues(
     ),
     useProjection
       ? stationCell(projection?.fromStation)
-      : first && stationLabel(entry.train.from),
+      : departureOnRow
+        ? stationLabel(entry.train.from)
+        : trainDuty
+          ? "—"
+          : null,
     useProjection
       ? stationCell(projection?.toStation)
-      : first && stationLabel(entry.train.to),
+      : arrivalOnRow
+        ? stationLabel(entry.train.to)
+        : trainDuty
+          ? "—"
+          : null,
     useProjection
       ? projectedTime(projection?.departure, "recorded")
-      : first &&
-        timing(
-          t.recordedDepartureAt,
-          t.actualDepartureAt,
-          "recorded",
-          "entered",
-          row.dutyDate,
-          journey,
-          paper,
-        ),
+      : departureOnRow
+        ? timing(
+            t.manualDepartureAt ??
+              t.scheduledDepartureAt ??
+              t.recordedDepartureAt,
+            t.actualDepartureAt,
+            "recorded",
+            "entered",
+            row.dutyDate,
+            journey,
+            paper,
+          )
+        : trainDuty
+          ? "—"
+          : null,
     useProjection
       ? projectedValue(projection?.arrival, (value) =>
           timing(
@@ -405,18 +427,21 @@ export function rowValues(
             false,
           ),
         )
-      : first &&
-        t.actualArrivalAt &&
-        timing(
-          t.recordedArrivalAt,
-          t.actualArrivalAt,
-          "recorded",
-          "entered",
-          row.dutyDate,
-          journey,
-          paper,
-          false,
-        ),
+      : arrivalOnRow
+        ? t.actualArrivalAt &&
+          timing(
+            t.recordedArrivalAt,
+            t.actualArrivalAt,
+            "recorded",
+            "entered",
+            row.dutyDate,
+            journey,
+            paper,
+            false,
+          )
+        : trainDuty
+          ? "—"
+          : null,
     useProjection
       ? projectedTime(projection?.signOn, "effective")
       : managed

@@ -22,7 +22,6 @@ import { PreviewRegisterSelector } from "./preview-register-selector.js";
 import {
   fitPaperWidth,
   RegisterPaperPreview,
-  stepZoom,
 } from "./register-paper-preview.js";
 import type { PrintLayoutStatus } from "./print-register-page.js";
 import {
@@ -61,8 +60,7 @@ export function PrintPreviewPage({
     result: PreviewResult;
     fingerprint?: string;
   }>();
-  const [scale, setScale] = useState<number | "fit">("fit");
-  const [fit, setFit] = useState(100);
+  const [zoom, setZoom] = useState(100);
   const viewport = useRef<HTMLDivElement>(null);
   const [page, setPage] = useState(1);
   const [printing, setPrinting] = useState(false);
@@ -77,7 +75,6 @@ export function PrintPreviewPage({
   }>();
   const result = matchingPreview(request, response);
   const busy = Boolean(request && !result);
-  const zoom = scale === "fit" ? fit : scale;
   const layout = validation?.request === request ? validation : undefined;
   const total = layout?.pages ?? 0;
   const shownPage = boundedPage(page, total);
@@ -112,7 +109,7 @@ export function PrintPreviewPage({
     const region = viewport.current;
     if (!region) return;
     const observer = new ResizeObserver(() =>
-      setFit(fitPaperWidth(region.clientWidth - 32)),
+      setZoom(fitPaperWidth(region.clientWidth - 32)),
     );
     observer.observe(region);
     return () => observer.disconnect();
@@ -232,33 +229,6 @@ export function PrintPreviewPage({
           onClick={refresh}
         >
           Refresh Preview
-        </Button>
-        <Button
-          disabled={!total || zoom <= 50}
-          onClick={() => setScale(stepZoom(zoom, -1))}
-        >
-          Zoom Out
-        </Button>
-        <Typography role="status" aria-label="Current preview zoom">
-          {zoom}%
-        </Typography>
-        <Button
-          disabled={!total || zoom >= 200}
-          onClick={() => setScale(stepZoom(zoom, 1))}
-        >
-          Zoom In
-        </Button>
-        <Button
-          disabled={!total || scale === "fit"}
-          onClick={() => setScale("fit")}
-        >
-          Fit to Width
-        </Button>
-        <Button
-          disabled={!total || scale === 100}
-          onClick={() => setScale(100)}
-        >
-          Reset Zoom
         </Button>
         <Button
           variant="outlined"

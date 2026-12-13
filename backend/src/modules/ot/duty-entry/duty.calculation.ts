@@ -231,9 +231,7 @@ export function dutyReadModel(
         return {
           ...row,
           lateMemoState: projection.lateMemoState,
-          lateMemo:
-            projection.lateMemoState === "required" ||
-            (row.lateMemoState !== "required" && row.lateMemo),
+          lateMemo: projection.lateMemoState === "required",
           calculation: {
             dutyState,
             effectiveDutyMinutes,

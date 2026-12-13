@@ -66,6 +66,8 @@ function writableHeader(entry: DutyEntry): DutyHeader {
     scheduledDepartureAt: entry.timings.scheduledDepartureAt,
     scheduledArrivalAt: entry.timings.scheduledArrivalAt,
     actualDepartureAt: entry.timings.actualDepartureAt,
+    manualDepartureAt: entry.timings.manualDepartureAt,
+    manualLateMemo: entry.manualLateMemo,
     actualArrivalAt: entry.timings.actualArrivalAt,
     manualSignOnAt: entry.overrides.signOnAt,
     manualSignOffAt: entry.overrides.signOffAt,
@@ -85,6 +87,7 @@ const trainFields = [
   "scheduledDepartureAt",
   "scheduledArrivalAt",
   "actualDepartureAt",
+  "manualDepartureAt",
   "actualArrivalAt",
 ] as const satisfies readonly (keyof DutyHeader)[];
 const calculationInputs = [
@@ -102,9 +105,11 @@ const calculationInputs = [
   "scheduledDepartureAt",
   "scheduledArrivalAt",
   "actualDepartureAt",
+  "manualDepartureAt",
   "actualArrivalAt",
   "manualSignOnAt",
   "manualSignOffAt",
+  "manualLateMemo",
 ] as const satisfies readonly (keyof DutyHeader)[];
 
 function isZeroDuty(type: DutyHeader["dutyType"]) {
@@ -138,6 +143,8 @@ function validate(
   ) {
     throw new RegisterError("DUTY_TYPE_FIELDS");
   }
+  if (header.dutyType !== "TRAIN_DUTY" && header.manualLateMemo != null)
+    throw new RegisterError("DUTY_TYPE_FIELDS");
   if (
     header.dutyType !== "TRAIN_DUTY" &&
     header.dutyType !== "IN_ROUTE" &&

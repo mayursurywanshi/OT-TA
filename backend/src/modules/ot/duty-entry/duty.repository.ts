@@ -35,6 +35,8 @@ const headerColumns = {
   scheduledDepartureAt: "scheduled_departure_at",
   scheduledArrivalAt: "scheduled_arrival_at",
   actualDepartureAt: "actual_departure_at",
+  manualDepartureAt: "manual_departure_at",
+  manualLateMemo: "manual_late_memo",
   actualArrivalAt: "actual_arrival_at",
   manualSignOnAt: "manual_sign_on_at",
   manualSignOffAt: "manual_sign_off_at",
@@ -74,6 +76,9 @@ export function mapDuty(row: Row): DutyEntry {
     inRouteClassification:
       row.in_route_classification as DutyEntry["inRouteClassification"],
     description: str("description"),
+    ...(row.manual_late_memo != null && {
+      manualLateMemo: row.manual_late_memo === 1,
+    }),
     journeyDate: str("journey_date"),
     ...(row.continuous_duty_id && {
       continuousDutyId: str("continuous_duty_id"),
@@ -92,6 +97,9 @@ export function mapDuty(row: Row): DutyEntry {
       scheduledDepartureAt: str("scheduled_departure_at"),
       scheduledArrivalAt: str("scheduled_arrival_at"),
       actualDepartureAt: str("actual_departure_at"),
+      ...(row.manual_departure_at != null && {
+        manualDepartureAt: str("manual_departure_at"),
+      }),
       actualArrivalAt: str("actual_arrival_at"),
       recordedDepartureAt: str("recorded_departure_at"),
       recordedArrivalAt: str("recorded_arrival_at"),

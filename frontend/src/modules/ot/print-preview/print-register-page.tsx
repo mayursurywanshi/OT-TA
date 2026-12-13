@@ -161,44 +161,54 @@ export function PrintRegisterPage({
           data-print-page={pageNumber}
           style={{ width: `${paperWidth}mm`, minHeight: `${paperHeight}mm` }}
         >
-          <header className="otta-print-header" ref={header}>
-            <p
-              className="otta-print-period"
-              style={{ minHeight: `${printHeaderBands[0]}mm` }}
-            >
-              Period {formatCivilDate(period.from)} To{" "}
-              {formatCivilDate(period.to)}
-            </p>
-            <div
-              className="otta-print-reference-band"
-              style={{ minHeight: `${printHeaderBands[1]}mm` }}
-            >
-              <strong>S. C. Rly.</strong>
-              <p className="otta-print-pf">P.F. No. {employee.pfNumber}</p>
-              <span>G.R. 9 / C and T. 432-B</span>
-            </div>
-            <h2 style={{ minHeight: `${printHeaderBands[2]}mm` }}>
-              RUNNING STAFF HOURS OF DUTY REGISTER FOR THE MONTH OF
-              {monthYear && ` ${monthYear}`}
-            </h2>
-            <dl
-              className="otta-print-fields"
-              style={{
-                minHeight: `${printHeaderBands[3]}mm`,
-                gridTemplateColumns: employeeFieldWidths
-                  .map((width) => `${width}mm`)
-                  .join(" "),
-              }}
-            >
-              {fields.map(([label, value]) => (
-                <div key={label} className="otta-print-field">
-                  <dt>{label}</dt>
-                  <dd>{value}</dd>
-                </div>
-              ))}
-            </dl>
-          </header>
-          {children}
+          <div className="otta-print-content">
+            <header className="otta-print-header" ref={header}>
+              <p
+                className="otta-print-period"
+                style={{ minHeight: `${printHeaderBands[0]}mm` }}
+              >
+                Period {formatCivilDate(period.from)} To{" "}
+                {formatCivilDate(period.to)}
+              </p>
+              <div
+                className="otta-print-reference-band"
+                style={{ minHeight: `${printHeaderBands[1]}mm` }}
+              >
+                <strong>S. C. Rly.</strong>
+                <p className="otta-print-pf">P.F. No. {employee.pfNumber}</p>
+                <span>G.R. 9 / C and T. 432-B</span>
+              </div>
+              <h2 style={{ minHeight: `${printHeaderBands[2]}mm` }}>
+                RUNNING STAFF HOURS OF DUTY REGISTER FOR THE MONTH OF
+                {monthYear && ` ${monthYear}`}
+              </h2>
+              <dl
+                className="otta-print-fields"
+                style={{
+                  minHeight: `${printHeaderBands[3]}mm`,
+                  gridTemplateColumns: employeeFieldWidths
+                    .map((width) => `${width}mm`)
+                    .join(" "),
+                }}
+              >
+                {fields.map(([label, value]) => (
+                  <div key={label} className="otta-print-field">
+                    <dt>{label}</dt>
+                    <dd
+                      className={
+                        ["Name", "Designation", "Headquarters"].includes(label)
+                          ? "otta-print-field-value-bold"
+                          : undefined
+                      }
+                    >
+                      {value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </header>
+            {children}
+          </div>
         </article>
       </div>
     </div>

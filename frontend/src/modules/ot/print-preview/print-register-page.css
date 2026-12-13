@@ -1,10 +1,16 @@
 .otta-print-sheet {
   box-sizing: border-box;
-  padding: 10mm;
+  padding: 9mm 8mm;
+
   background: white;
   color: black;
   font-family: Arial, "Helvetica Neue", sans-serif;
   overflow-wrap: anywhere;
+}
+
+.otta-print-content {
+  width: 277mm;
+  zoom: 1.0144;
 }
 
 .otta-print-header {
@@ -51,7 +57,7 @@
 .otta-print-header .otta-print-pf {
   font-size: 9pt;
   text-align: center;
-  font-weight: normal;
+  font-weight: bold;
 }
 
 .otta-print-header .otta-print-period {
@@ -74,7 +80,8 @@
   border-bottom: 0.25mm solid black;
 }
 
-.otta-print-field dt {
+.otta-print-field dt,
+.otta-print-field-value-bold {
   font-weight: bold;
 }
 

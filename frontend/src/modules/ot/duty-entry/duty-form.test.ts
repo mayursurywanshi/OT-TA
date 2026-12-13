@@ -237,6 +237,7 @@ function managedEntry(
   return {
     ...record,
     type: "TRAIN_DUTY",
+    manualLateMemo: lateMemoState === "required",
     timings: {
       ...record.timings,
       recordedDepartureAt: "2026-12-31T08:00",
@@ -395,7 +396,7 @@ describe("authoritative duty register display", () => {
       "",
       "",
       "",
-      "",
+      "—",
     ]);
     const paper = dutyCells(
       renderToStaticMarkup(createElement(DutyTable, { entries: [entry] })),
@@ -518,7 +519,7 @@ describe("dated backend journey projections", () => {
       expect(cells.slice(0, 10)).toEqual([
         "00042",
         "TEST-A",
-        "",
+        "—",
         "22:00",
         "—",
         "21:00",
@@ -529,7 +530,7 @@ describe("dated backend journey projections", () => {
       ]);
       expect(cells.slice(13, 23)).toEqual([
         "00042",
-        "",
+        "—",
         "TEST-B",
         "—",
         "06:00",
@@ -556,7 +557,7 @@ describe("dated backend journey projections", () => {
       const markup = registerMarkup([entry]);
       const cells = visibleCells(markup);
       expect(cells[13]).toBe("In Route00042");
-      expect(cells.slice(14, 20)).toEqual(["", "", "—", "—", "—", "—"]);
+      expect(cells.slice(14, 20)).toEqual(["—", "—", "—", "—", "—", "—"]);
       expect([
         cells[8],
         cells[9],
@@ -607,6 +608,7 @@ describe("dated backend journey projections", () => {
     isolatedJourney((service, id) => {
       const entry = service.create(id, {
         ...trainJourney("2026-12-04T06:00"),
+        manualLateMemo: true,
         actualArrivalAt: "2026-12-04T06:16",
         manualSignOnAt: "2026-12-02T23:30",
       });
@@ -642,7 +644,7 @@ it("leaves unresolved projected arrival blank even when an actual arrival is ava
   projection.arrival = { state: "unresolved", value: null };
   projection.toStation = { state: "not-applicable", value: null };
   const cells = visibleCells(registerMarkup([entry]));
-  expect([cells[2], cells[4]]).toEqual(["", ""]);
+  expect([cells[2], cells[4]]).toEqual(["—", ""]);
 });
 
 it("keeps both table layouts in physical order with the same timing, memo and rest values", () => {

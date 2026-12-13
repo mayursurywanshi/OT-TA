@@ -21,8 +21,8 @@ describe("journey timings", () => {
     ["12:01", "12:00", 1, "not-required"],
     ["12:14", "12:00", 14, "not-required"],
     ["12:15", "12:00", 15, "not-required"],
-    ["12:16", "12:16", 16, "required"],
-    ["13:00", "13:00", 60, "required"],
+    ["12:16", "12:16", 16, "not-required"],
+    ["13:00", "13:00", 60, "not-required"],
   ])(
     "records arrival %s as %s with delay %i and memo %s",
     (actual, recorded, delay, state) => {
@@ -38,19 +38,21 @@ describe("journey timings", () => {
         departureDelayMinutes: null,
         recordedArrivalAt: stamp(recorded),
         arrivalDelayMinutes: delay,
-        lateMemo: { state, date: state === "required" ? day : null },
+        lateMemo: { state, date: null },
       });
     },
   );
 
   it.each([
-    ["07:55", -5, "07:55"],
+    ["07:55", -5, "08:00"],
     ["08:00", 0, "08:00"],
     ["08:09", 9, "08:00"],
     ["08:10", 10, "08:00"],
-    ["08:11", 11, "08:11"],
+    ["08:11", 11, "08:00"],
+    ["09:00", 60, "08:00"],
+    ["09:01", 61, "08:00"],
   ])(
-    "records departure %s at the ten-minute boundary",
+    "records departure %s from the schedule despite the measured delay",
     (actual, delay, recorded) => {
       expect(
         calculateJourneyTimings({
@@ -84,9 +86,11 @@ describe("journey timings", () => {
             });
             expect(result).toEqual({
               ok: true,
-              recordedDepartureAt: departureActual
-                ? stamp(departureScheduled ? "08:00" : "08:05")
-                : null,
+              recordedDepartureAt: departureScheduled
+                ? stamp("08:00")
+                : departureActual
+                  ? stamp("08:05")
+                  : null,
               departureDelayMinutes:
                 departureScheduled && departureActual ? 5 : null,
               recordedArrivalAt: hasActual
@@ -112,7 +116,7 @@ describe("journey timings", () => {
     ["2026-12-01T12:00", "2026-12-03T12:47", 2927, "2026-12-03"],
   ])(
     "preserves the actual arrival date from %s to %s",
-    (scheduled, actual, delay, date) => {
+    (scheduled, actual, delay) => {
       expect(
         calculateJourneyTimings({
           ...empty,
@@ -123,7 +127,7 @@ describe("journey timings", () => {
         ok: true,
         recordedArrivalAt: actual,
         arrivalDelayMinutes: delay,
-        lateMemo: { state: "required", date },
+        lateMemo: { state: "not-required", date: null },
       });
     },
   );
@@ -165,6 +169,7 @@ describe("journey timings", () => {
         scheduledDepartureAt: stamp("08:00"),
         scheduledArrivalAt: stamp("12:00"),
         actualDepartureAt: stamp("12:05"),
+        manualDepartureAt: stamp("12:05"),
         actualArrivalAt: stamp("12:10"),
       }),
     ).toEqual({ ok: false, code: "BACKWARDS_RECORDED_INTERVAL" });
@@ -188,7 +193,7 @@ describe("journey timings", () => {
     expect(input).toEqual(before);
   });
 
-  it("selects and dates a Late Memo identically across process timezones", () => {
+  it("calculates departure and arrival consistently across process timezones", () => {
     const moduleUrl = new URL("./journey-timings.ts", import.meta.url).href;
     const input = {
       scheduledDepartureAt: "2026-03-08T01:00",
@@ -206,7 +211,7 @@ describe("journey timings", () => {
       recordedArrivalAt: input.actualArrivalAt,
       departureDelayMinutes: 5,
       arrivalDelayMinutes: 16,
-      lateMemo: { state: "required", date: "2026-03-08" },
+      lateMemo: { state: "not-required", date: null },
     };
     for (const TZ of ["UTC", "Asia/Kolkata", "America/New_York"]) {
       const output = execFileSync(
@@ -222,7 +227,7 @@ describe("journey timings", () => {
   });
 });
 
-it("retains the previous evening's schedule within ten minutes across midnight", () => {
+it("retains the previous evening's schedule across midnight", () => {
   expect(
     calculateJourneyTimings({
       scheduledDepartureAt: "2026-11-29T23:55",
@@ -237,16 +242,17 @@ it("retains the previous evening's schedule within ten minutes across midnight",
   });
 });
 
-it("keeps a single arrival-row memo when both events are late", () => {
+it("uses only an explicit departure correction and generates no Late Memo", () => {
   expect(
     calculateJourneyTimings({
       scheduledDepartureAt: "2026-11-29T23:40",
       actualDepartureAt: "2026-11-29T23:51",
+      manualDepartureAt: "2026-11-29T23:50",
       scheduledArrivalAt: "2026-11-30T08:00",
       actualArrivalAt: "2026-11-30T08:16",
     }),
   ).toMatchObject({
-    recordedDepartureAt: "2026-11-29T23:51",
-    lateMemo: { state: "required", date: "2026-11-30" },
+    recordedDepartureAt: "2026-11-29T23:50",
+    lateMemo: { state: "not-required", date: null },
   });
 });

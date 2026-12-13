@@ -20,7 +20,7 @@ export function printMessage(operation: PrintOperation) {
       return "Printing was cancelled.";
     case "unknown":
       return operation.reason === "publication-unknown"
-        ? "The PDF save outcome is unknown. Check printed-documents/OT before trying again."
+        ? "The PDF save outcome is unknown. Check Saved Register before trying again."
         : unknown;
   }
   switch (operation.reason) {
@@ -93,7 +93,7 @@ export async function submitPreviewPrint(
   } catch {
     return submitting
       ? output === "pdf"
-        ? "The PDF save outcome is unknown. Check printed-documents/OT before trying again."
+        ? "The PDF save outcome is unknown. Check Saved Register before trying again."
         : unknown
       : "The register could not be prepared for printing.";
   } finally {

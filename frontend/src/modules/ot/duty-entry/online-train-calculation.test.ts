@@ -260,9 +260,7 @@ it.each([
         }),
       });
       expect(saved.timings.arrivalDelayMinutes).toBe(delay);
-      expect(saved.rows.at(-1)?.lateMemoState).toBe(
-        delay > 15 ? "required" : "not-required",
-      );
+      expect(saved.rows.at(-1)?.lateMemoState).toBe("unknown");
     });
   },
 );
@@ -383,7 +381,7 @@ it.each([
       );
       expect(table).toContain('dateTime="' + result.scheduledArrival!.at + '"');
       expect(table).toContain(recordDate.split("-").reverse().join("/"));
-      expect(table).not.toContain("Late Memo");
+      expect(table).not.toContain(">Late Memo<");
     });
   },
 );
@@ -926,7 +924,7 @@ it.each([null, date + "T18:45"])(
       ).toMatchObject({
         fromStation: { value: { code: "CSMT" } },
         toStation: { value: null },
-        departure: { value: savedDeparture },
+        departure: { value: date + "T18:45" },
         signOn: { value: date + "T17:45" },
       });
       expect(reopen().timings.actualDepartureAt).toBe(savedDeparture);
@@ -961,6 +959,7 @@ it.each([null, date + "T18:45"])(
       service.update(created.id, {
         actualDepartureAt: date + "T18:55",
         actualArrivalAt: next + "T07:36",
+        manualLateMemo: true,
       });
       const verified = reopen();
       expect(verified.id).toBe(created.id);

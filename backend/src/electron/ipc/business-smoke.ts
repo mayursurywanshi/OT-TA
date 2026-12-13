@@ -68,7 +68,9 @@ export async function runBusinessSmoke(
       trainName: "Synthetic Train",
       fromStationCode: "OTTA-A",
       fromStationName: "Synthetic Origin",
+      scheduledDepartureAt: "2026-12-03T23:45",
       actualDepartureAt: "2026-12-03T23:45",
+      manualLateMemo: true,
       scheduledArrivalAt: "2026-12-04T02:14",
       rows: [
         { dutyDate: "2026-12-03" },
@@ -158,7 +160,7 @@ export async function runBusinessSmoke(
     function date(day: number) {
       return `2026-12-${String(day).padStart(2, "0")}`;
     }
-    const expectedMinutes = [235, 251, 245, 2288];
+    const expectedMinutes = [235, 251, 245, 2295];
     const targets = [
       { ...train(6, "22:00", "23:55"), actualArrivalAt: date(7) + "T00:10" },
       { ...train(6, "22:00", "23:55"), actualArrivalAt: date(7) + "T00:11" },
@@ -171,7 +173,10 @@ export async function runBusinessSmoke(
     ];
     for (const [index, target] of targets.entries()) {
       const id = await createRegister(`Synthetic boundary ${index + 1}`);
-      const entry = await success<Duty>("ot.dutyEntry.create", id, target);
+      const entry = await success<Duty>("ot.dutyEntry.create", id, {
+        ...target,
+        ...(index === 1 && { manualLateMemo: true }),
+      });
       assert.equal(
         entry.calculation?.closingProgressiveMinutes,
         expectedMinutes[index],

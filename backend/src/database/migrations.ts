@@ -14,11 +14,14 @@ export interface Migration {
 
 import { continuousDutyMigration } from "./migrations/004-continuous-duty.js";
 
+import { manualTrainRecordMigration } from "./migrations/005-manual-train-record.js";
+
 const migrations: readonly Migration[] = [
   initialMigration,
   dutyCalculationMigration,
   printedDocumentsMigration,
   continuousDutyMigration,
+  manualTrainRecordMigration,
 ];
 
 export class DatabaseError extends Error {}

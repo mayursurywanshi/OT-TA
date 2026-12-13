@@ -41,7 +41,11 @@ function isolated(
 it("persists the nine owner rows across all six types and closes at 63:32", () => {
   isolated((db, duties, register) => {
     const ids = nineRowEntries.map(
-      (input) => duties.create(register, input).id,
+      (input, index) =>
+        duties.create(
+          register,
+          index === 5 ? { ...input, manualLateMemo: true } : input,
+        ).id,
     );
     const result = duties.list(register, {}).items;
     const rows = result.flatMap((entry) => entry.rows);
@@ -63,7 +67,7 @@ it("persists the nine owner rows across all six types and closes at 63:32", () =
       lateMemoState: "required",
       calculation: { column8Marker: "Late Memo" },
     });
-    expect(rows[1]?.lateMemoState).toBe("not-required");
+    expect(rows[1]?.lateMemoState).toBe("unknown");
     expect(
       db
         .prepare("SELECT count(*) AS count FROM ot_duty_rows WHERE generated=1")
@@ -532,7 +536,10 @@ it.each([
       const result = await app.inject({
         method: "POST",
         url: `/api/ot/registers/${register}/entries`,
-        payload: train(1, "08:00", "12:00", 1, `12:${delay}`),
+        payload: {
+          ...train(1, "08:00", "12:00", 1, `12:${delay}`),
+          manualLateMemo: memo === "required",
+        },
       });
       expect(result.statusCode).toBe(201);
       const data = result.json();

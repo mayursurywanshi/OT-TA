@@ -78,6 +78,11 @@ export function registerWebPdfRoute(
           pdf,
           async () => current(),
           controller.signal,
+          "Saved Register",
+          database
+            .prepare("SELECT filename FROM printed_documents")
+            .all()
+            .map(({ filename }) => String(filename)),
         );
         if (!file) {
           if (!controller.signal.aborted) return reply.code(412).send();

@@ -7,11 +7,13 @@ function PaperField({
   value,
   accessibleLabel,
   underline = true,
+  bold = false,
 }: {
   label: string;
   value: string | null | undefined;
   accessibleLabel?: string;
   underline?: boolean;
+  bold?: boolean;
 }) {
   return (
     <Box
@@ -21,7 +23,10 @@ function PaperField({
       }
       sx={{ display: "flex", alignItems: "baseline", gap: 0.5, minWidth: 0 }}
     >
-      <Box component="span" sx={{ flexShrink: 0 }}>
+      <Box
+        component="span"
+        sx={{ flexShrink: 0, ...(bold && !underline && { fontWeight: 700 }) }}
+      >
         {label}
       </Box>
       <Box
@@ -33,7 +38,7 @@ function PaperField({
           minWidth: 0,
           minHeight: "1.15em",
           overflowWrap: "anywhere",
-          fontWeight: 400,
+          fontWeight: bold ? 700 : 400,
         }}
       >
         {value}
@@ -88,12 +93,14 @@ export function RegisterPaperHeading({ record }: { record: OtRegister }) {
             accessibleLabel="Period From"
             value={formatCivilDate(period.from)}
             underline={false}
+            bold
           />
           <PaperField
             label="To"
             accessibleLabel="Period To"
             value={formatCivilDate(period.to)}
             underline={false}
+            bold
           />
         </Box>
         <Box sx={{ gridColumn: 2, gridRow: 2, pl: "6%" }}>
@@ -102,6 +109,7 @@ export function RegisterPaperHeading({ record }: { record: OtRegister }) {
             accessibleLabel="PF No."
             value={employee.pfNumber}
             underline={false}
+            bold
           />
         </Box>
         <Box sx={{ gridColumn: 1, gridRow: 3, pl: "15%" }}>S. C. Rly.</Box>
@@ -141,13 +149,13 @@ export function RegisterPaperHeading({ record }: { record: OtRegister }) {
           gridTemplateColumns: "1.18fr 0.95fr 1.05fr 0.95fr 0.87fr",
         }}
       >
-        <PaperField label="Name" value={employee.name} />
-        <PaperField label="Designation:" value={employee.designation} />
+        <PaperField label="Name" value={employee.name} bold />
+        <PaperField label="Designation:" value={employee.designation} bold />
         <PaperField
           label="A/c or Ticket No.:"
           value={employee.accountOrTicketNumber}
         />
-        <PaperField label="Headquarters:" value={employee.headquarters} />
+        <PaperField label="Headquarters:" value={employee.headquarters} bold />
         <PaperField label="Shed/Yard:" value={employee.shedOrYard} />
       </Box>
     </Box>

@@ -21,10 +21,6 @@ export function fitPaperWidth(width: number) {
   );
 }
 
-export function stepZoom(scale: number, step: -1 | 1) {
-  return Math.min(200, Math.max(50, scale + step * 25));
-}
-
 export function RegisterPaperPreview({
   record,
   entries,

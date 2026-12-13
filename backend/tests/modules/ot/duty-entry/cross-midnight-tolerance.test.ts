@@ -66,6 +66,7 @@ it.each([
       const service = createDutyService(db);
       const entry = service.create(register, {
         ...train,
+        manualLateMemo: memo,
         scheduledArrivalAt: scheduled,
         actualArrivalAt: actual,
       });
@@ -164,6 +165,7 @@ it.each([
   isolated((db, register) => {
     const saved = createDutyService(db).create(register, {
       ...train,
+      manualLateMemo: true,
       scheduledArrivalAt: last + "T05:00",
       actualArrivalAt: last + "T05:16",
     });

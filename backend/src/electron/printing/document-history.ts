@@ -36,14 +36,17 @@ function sameIdentity(a: Stats, b: Stats) {
   return a.dev === b.dev && a.ino === b.ino && a.birthtimeMs === b.birthtimeMs;
 }
 
-function resolveDirectory(root: string) {
+function resolveDirectory(root: string, folder = "printed-documents/OT") {
   const rootStat = lstatSync(root);
   if (!rootStat.isDirectory() || rootStat.isSymbolicLink())
     throw Error("Storage unavailable.");
   const resolved = realpathSync(root);
-  const parent = join(resolved, "printed-documents");
-  const directory = join(parent, "OT");
-  const stats = [parent, directory].map((path) => {
+  const directory = join(resolved, folder);
+  const directories =
+    folder === "Saved Register"
+      ? [directory]
+      : [join(resolved, "printed-documents"), directory];
+  const stats = directories.map((path) => {
     const stat = lstatSync(path);
     if (
       !stat.isDirectory() ||
@@ -59,7 +62,7 @@ function resolveDirectory(root: string) {
     unchanged: () =>
       sameIdentity(rootStat, lstatSync(root)) &&
       comparable(realpathSync(root)) === comparable(resolved) &&
-      [parent, directory].every((path, i) => {
+      directories.every((path, i) => {
         const stat = lstatSync(path);
         return (
           !stat.isSymbolicLink() &&
@@ -73,15 +76,20 @@ function resolveDirectory(root: string) {
 export async function verifySavedDocument(
   root: string,
   record: StoredDocument,
+  registerRoot = root,
 ): Promise<{ integrity: DocumentIntegrity; bytes?: Buffer }> {
+  if (!pdfName.test(record.filename)) return { integrity: "unsafe" };
+  const saved = record.relativePath === `Saved Register/${record.filename}`;
   if (
-    !pdfName.test(record.filename) ||
+    !saved &&
     record.relativePath !== `printed-documents/OT/${record.filename}`
   )
     return { integrity: "unsafe" };
   let storage;
   try {
-    storage = resolveDirectory(root);
+    storage = saved
+      ? resolveDirectory(registerRoot, "Saved Register")
+      : resolveDirectory(root);
   } catch {
     return { integrity: "unavailable" };
   }
@@ -145,11 +153,20 @@ export async function verifySavedDocument(
   }
 }
 
-export function createDocumentHistory(database: DatabaseSync, root: string) {
+export function createDocumentHistory(
+  database: DatabaseSync,
+  root: string,
+  registerRoot = root,
+) {
   const get = database.prepare(
     `SELECT ${fields} FROM printed_documents WHERE id = ?`,
   );
   return {
+    indexedNames: () =>
+      database
+        .prepare("SELECT filename FROM printed_documents")
+        .all()
+        .map(({ filename }) => String(filename)),
     record(
       record: PrintSnapshot["record"],
       file: SavedPdf,
@@ -212,11 +229,15 @@ export function createDocumentHistory(database: DatabaseSync, root: string) {
         ) as unknown as StoredDocument[];
       const items = [];
       for (const { relativePath, sha256, ...item } of rows) {
-        const { integrity } = await verifySavedDocument(root, {
-          ...item,
-          relativePath,
-          sha256,
-        });
+        const { integrity } = await verifySavedDocument(
+          root,
+          {
+            ...item,
+            relativePath,
+            sha256,
+          },
+          registerRoot,
+        );
         items.push({ ...item, integrity });
       }
       return { items, pages };
@@ -226,30 +247,42 @@ export function createDocumentHistory(database: DatabaseSync, root: string) {
     ): Promise<{ integrity: DocumentIntegrity; bytes?: Buffer }> {
       const record = get.get(id) as StoredDocument | undefined;
       return record
-        ? verifySavedDocument(root, record)
+        ? verifySavedDocument(root, record, registerRoot)
         : { integrity: "missing" as const };
     },
     review(): DocumentReview {
       try {
-        const { directory } = resolveDirectory(root);
         const known = new Set(
           database
-            .prepare("SELECT filename FROM printed_documents")
+            .prepare("SELECT relative_path FROM printed_documents")
             .all()
-            .map((row) => String(row.filename).toLowerCase()),
+            .map((row) => String(row.relative_path).toLowerCase()),
         );
         const files: DocumentReview["files"] = [];
-        for (const entry of readdirSync(directory, { withFileTypes: true })) {
-          if (!pdfName.test(entry.name) && !tempName.test(entry.name)) continue;
-          if (known.has(entry.name.toLowerCase())) continue;
-          files.push({
-            filename: entry.name,
-            state: !entry.isFile()
-              ? "unsafe"
-              : tempName.test(entry.name)
-                ? "abandoned"
-                : "unindexed",
-          });
+        for (const [base, folder] of [
+          [root, "printed-documents/OT"],
+          [registerRoot, "Saved Register"],
+        ] as const) {
+          try {
+            const { directory } = resolveDirectory(base, folder);
+            for (const entry of readdirSync(directory, {
+              withFileTypes: true,
+            })) {
+              if (!pdfName.test(entry.name) && !tempName.test(entry.name))
+                continue;
+              if (known.has(`${folder}/${entry.name}`.toLowerCase())) continue;
+              files.push({
+                filename: entry.name,
+                state: !entry.isFile()
+                  ? "unsafe"
+                  : tempName.test(entry.name)
+                    ? "abandoned"
+                    : "unindexed",
+              });
+            }
+          } catch (error) {
+            if (!isCode(error, "ENOENT")) throw error;
+          }
         }
         return { storage: "available", files };
       } catch (error) {

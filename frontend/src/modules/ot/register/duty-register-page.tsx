@@ -4,7 +4,13 @@ import {
 } from "../duty-entry/web-provisional-journey.js";
 import { formatCivilDate } from "../../../utils/civil-format.js";
 import { Button, Stack, Typography } from "@mui/material";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { OtRegister } from "../../../../../shared/types/ot/register.js";
 import { ConfirmationDialog } from "../../../components/common/confirmation-dialog.js";
 import { ConnectionFeedback } from "../../../components/common/connection-feedback.js";
@@ -36,6 +42,12 @@ import {
   createRegisterReadGate,
   useRegisterMutation,
 } from "./register-mutation.js";
+import { submitPreviewPrint } from "../print-preview/native-print-request.js";
+import {
+  downloadWebPdf,
+  isWebPrintOrigin,
+} from "../print-preview/web-print-output.js";
+import { previewEligibility } from "../print-preview/print-preview-state.js";
 import { registerApi } from "./register-api.js";
 
 type Editor =
@@ -185,6 +197,52 @@ function RegisterSession({
     rowId?: number;
   }>(undefined);
 
+  const [exporting, setExporting] = useState(false);
+  const [exportResult, setExportResult] = useState("");
+  const exportJob = useRef<AbortController | undefined>(undefined);
+  const exportAfterRefresh = useRef(false);
+  const saveRegister = useCallback(
+    async (record: OtRegister, entries: Entry[]) => {
+      if (exportJob.current) return;
+      const snapshot = { record, entries };
+      const reasons = withProvisionalJourneys(entries, record.period)
+        .provisional
+        ? [provisionalNotice]
+        : previewEligibility({ id: record.id }, snapshot, "valid").reasons;
+      if (reasons.length) {
+        setExportResult(reasons[0]!);
+        return;
+      }
+      const job = new AbortController();
+      exportJob.current = job;
+      setExporting(true);
+      setExportResult("");
+      try {
+        const bridge = globalThis.window?.otTa?.printing;
+        const message = bridge
+          ? await submitPreviewPrint(bridge, snapshot, job.signal, "pdf")
+          : isWebPrintOrigin()
+            ? await downloadWebPdf(snapshot, job.signal)
+            : "PDF saving is unavailable.";
+        if (!job.signal.aborted && message) setExportResult(message);
+      } finally {
+        if (exportJob.current === job) {
+          exportJob.current = undefined;
+          setExporting(false);
+        }
+      }
+    },
+    [],
+  );
+  useEffect(
+    () => () => {
+      const job = exportJob.current;
+      exportJob.current = undefined;
+      job?.abort();
+    },
+    [],
+  );
+
   function rememberDutyViewport() {
     const grid = registerGrid.current;
     const main = grid?.closest<HTMLElement>(".application-main");
@@ -241,6 +299,7 @@ function RegisterSession({
             (entry) => !dutyBelongsToRegister(entry, validId),
           )
         ) {
+          exportAfterRefresh.current = false;
           setReadFailed(true);
           const code = !record.ok
             ? record.error.code
@@ -261,6 +320,10 @@ function RegisterSession({
           setError("");
           setRegister(record.data);
           setEntries(duties.data.items);
+          if (exportAfterRefresh.current) {
+            exportAfterRefresh.current = false;
+            void saveRegister(record.data, duties.data.items);
+          }
           setSelection((previous) =>
             validDutySelection(duties.data.items, previous),
           );
@@ -269,7 +332,7 @@ function RegisterSession({
       },
     );
     return () => readGate.invalidate();
-  }, [validId, version, readGate, refreshReason]);
+  }, [validId, version, readGate, refreshReason, saveRegister]);
 
   function refresh() {
     if (!mounted.current) return;
@@ -287,7 +350,8 @@ function RegisterSession({
     refresh();
   }
 
-  function finishDuty(entry: Entry) {
+  function finishDuty(entry: Entry, savePdf = false) {
+    exportAfterRefresh.current = savePdf;
     const viewport = beforeDutySave.current;
     if (viewport) {
       const row =
@@ -487,9 +551,6 @@ function RegisterSession({
             >
               Refresh register
             </Button>
-            <Button disabled={opening || Boolean(editor)} onClick={preview}>
-              Print Preview
-            </Button>
           </Stack>
           {opening && <LoadingState message="Loading the selected entry…" />}
           <Typography>
@@ -572,6 +633,36 @@ function RegisterSession({
               }}
             />
           </Stack>
+        </>
+      )}
+      {!loading && !readFailed && register && entries && (
+        <>
+          <Stack direction="row" spacing={2} sx={{ justifyContent: "center" }}>
+            <Button
+              variant="contained"
+              disabled={exporting || opening || (!!editor && !inline)}
+              form={inline ? "duty-editor-heading" : undefined}
+              type={inline ? "submit" : "button"}
+              value="register-pdf"
+              onClick={
+                inline ? undefined : () => void saveRegister(register, entries)
+              }
+            >
+              Save
+            </Button>
+            <Button
+              variant="outlined"
+              disabled={exporting || opening || Boolean(editor)}
+              onClick={preview}
+            >
+              Print
+            </Button>
+          </Stack>
+          {(exporting || exportResult) && (
+            <Typography role="status" sx={{ textAlign: "center" }}>
+              {exporting ? "Saving register PDF…" : exportResult}
+            </Typography>
+          )}
         </>
       )}
       <ConnectionFeedback {...connection} />

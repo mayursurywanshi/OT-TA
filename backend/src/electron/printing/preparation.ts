@@ -48,7 +48,17 @@ function eligibility(snapshot: PrintSnapshot, id: number) {
     )
   )
     return "unavailable";
-  if (snapshot.entries.some((entry) => !entry.rows.length)) return "rowless";
+  if (
+    snapshot.entries.some(
+      (entry) =>
+        !entry.rows.length ||
+        (entry.type === "TRAIN_DUTY" &&
+          entry.calculation?.status === "incomplete" &&
+          !entry.timings.actualArrivalAt &&
+          !entry.calculation.effectiveSignOffAt),
+    )
+  )
+    return "rowless";
   if (!ids.size) return "empty";
 }
 

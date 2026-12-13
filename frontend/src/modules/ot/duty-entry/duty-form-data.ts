@@ -74,6 +74,8 @@ export type DutyDraft = {
   journeyDate: string;
   continuousDutyId?: string;
   continuousComplete?: boolean | null;
+  manualDepartureAt: string;
+  manualLateMemo: "" | "yes" | "no";
   rows: RowDraft[];
 } & Record<
   | keyof typeof trainFields
@@ -135,6 +137,9 @@ export function makeDraft(date: string, entry?: Entry): DutyDraft {
     scheduledDepartureAt: entry?.timings.scheduledDepartureAt ?? "",
     scheduledArrivalAt: entry?.timings.scheduledArrivalAt ?? "",
     actualDepartureAt: entry?.timings.actualDepartureAt ?? "",
+    manualDepartureAt: entry?.timings.manualDepartureAt ?? "",
+    manualLateMemo:
+      entry?.manualLateMemo == null ? "" : entry.manualLateMemo ? "yes" : "no",
     actualArrivalAt: entry?.timings.actualArrivalAt ?? "",
     manualSignOnAt: entry?.overrides.signOnAt ?? "",
     manualSignOffAt: entry?.overrides.signOffAt ?? "",
@@ -176,6 +181,8 @@ function headerInput(draft: DutyDraft): DutyHeader {
         key === "dutyDate" ||
         key === "inRouteClassification" ||
         key === "continuousDutyId" ||
+        key === "manualLateMemo" ||
+        key === "manualDepartureAt" ||
         typeof value !== "string"
       )
         return [];
@@ -195,6 +202,12 @@ function headerInput(draft: DutyDraft): DutyHeader {
     ...normalized,
     dutyType,
     dutyDate,
+    manualDepartureAt:
+      dutyType === "TRAIN_DUTY" ? draft.manualDepartureAt || null : null,
+    manualLateMemo:
+      dutyType === "TRAIN_DUTY" && draft.manualLateMemo
+        ? draft.manualLateMemo === "yes"
+        : null,
     continuousDutyId:
       dutyType === "TRAIN_DUTY" ? draft.continuousDutyId || null : null,
     continuousComplete:

@@ -106,7 +106,7 @@ const scenario: RegisterCalculationInput = {
     train(3, 3, "08:00", "18:47"),
     duty(4, "TR"),
     duty(5, "LAP"),
-    train(6, 6, "22:00", "06:00", "06:30", 7),
+    { ...train(6, 6, "22:00", "06:00", "06:30", 7), manualLateMemo: true },
     duty(7, "IN_ROUTE", 8, {
       inRouteClassification: "full-transit-day",
       train: { ...duty(7, "IN_ROUTE").train, number: "00042" },
@@ -342,7 +342,12 @@ describe("unified register calculation", () => {
   it("preserves cross-register fragments and reports a Late Memo outside the period", () => {
     const result = calculateRegister({
       register,
-      entries: [train(1, 14, "22:00", "06:00", "06:30", 15)],
+      entries: [
+        {
+          ...train(1, 14, "22:00", "06:00", "06:30", 15),
+          manualLateMemo: true,
+        },
+      ],
       rows: [],
     });
     expect(result.totalDutyMinutes).toBeNull();
